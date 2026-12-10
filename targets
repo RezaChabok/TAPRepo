@@ -6,14 +6,16 @@ import json
 import os
 
 BASE_URL = os.environ.get('TAPREPO_URL', 'http://127.0.0.1:8000')
-USERNAME = os.environ.get('TAPREPO_USER', 'admin')
-PASSWORD = os.environ.get('TAPREPO_PASS', '#')
+USERNAME = os.environ.get('TAPREPO_USER')
+PASSWORD = os.environ.get('TAPREPO_PASS')
 
 def get_access_token():
+    if not USERNAME or not PASSWORD:
+        raise RuntimeError('Set TAPREPO_USER and TAPREPO_PASS before using remote mode.')
     response = requests.post(f'{BASE_URL}/api/token/', json={
         'username': USERNAME,
         'password': PASSWORD
-    })
+    }, timeout=(3.05, 10))
     if response.status_code == 200:
         return response.json().get('access')
     else:
@@ -27,7 +29,8 @@ def get_headers():
     }
 
 def get_all_subdomains():
-    response = requests.get(f'{BASE_URL}/targets/all_subdomains', headers=get_headers())
+    response = requests.get(f'{BASE_URL}/targets/all_subdomains/', headers=get_headers(), timeout=(3.05, 10))
+    response.raise_for_status()
     data = response.json()
     if isinstance(data, dict) and 'detail' in data:
         print("Error:", data['detail'])
@@ -35,12 +38,15 @@ def get_all_subdomains():
     return [subdomain['address'] for subdomain in data]
 
 def get_target(address):
-    response = requests.get(f'{BASE_URL}/targets/', params={'address': address}, headers=get_headers())
+    response = requests.get(f'{BASE_URL}/targets/', params={'address': address}, headers=get_headers(), timeout=(3.05, 10))
+    response.raise_for_status()
     return response.json()
 
 def get_target_ips(address):
-    response = requests.get(f'{BASE_URL}/targets/target_details', params={'address': address}, headers=get_headers())
-    return [ip['ip'] for ip in response.json()['ips']]
+    targets = get_target(address)
+    if not targets:
+        return []
+    return [ip['ip'] for ip in targets[0].get('ips', [])]
 
 def add_target(address, name=None, subdomains=None, ips=None, cidrs=None, asns=None, behind_cdn=None, vulnerabilities=None):
     data = {
@@ -54,7 +60,8 @@ def add_target(address, name=None, subdomains=None, ips=None, cidrs=None, asns=N
         'vulnerabilities': vulnerabilities
     }
     data = {k: v for k, v in data.items() if v is not None}
-    response = requests.post(f'{BASE_URL}/targets/', json=data, headers=get_headers())
+    response = requests.post(f'{BASE_URL}/targets/', json=data, headers=get_headers(), timeout=(3.05, 10))
+    response.raise_for_status()
     return response.json()
 
 if __name__ == "__main__":

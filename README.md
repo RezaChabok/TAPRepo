@@ -23,13 +23,15 @@ TAPRepo solves this by allowing me to:
 
 ## ⚙️ Tech Stack
 
-- **Backend:** Python 3.x, Django 4.x, Django REST Framework
+- **Backend:** Python 3.12+, Django 6.x, Django REST Framework
 - **Authentication:** JWT via `djangorestframework-simplejwt` with access/refresh
   token rotation and blacklisting
 - **Rate Limiting:** DRF throttling classes (customizable per view)
 - **Configuration:** `python-decouple` — secrets stored in `.env`, never in code
-- **Database:** SQLite (dev) / PostgreSQL-ready
+- **Database:** SQLite as the local source of truth
 - **API Docs:** DRF Browsable API
+
+The knowledge retrieval layer shares lightweight RAG primitives with VIH. See [the shared RAG core guide](docs/architecture/SHARED_RAG_CORE.md) for the adapter contract and adding another project.
 
 ## 🔒 Security Features
 
@@ -49,25 +51,52 @@ cd TAPRepo
 python -m venv venv
 source venv/bin/activate      # Windows: venv\Scripts\activate
 pip install -r requirements.txt
+python -m pip install .
 ```
+
+`requirements.txt` contains the base/API dependencies; installing TAPRepo from `pyproject.toml` also installs the pinned shared RAG core. The optional `requests` client is not installed unless you select the `legacy-http` extra below.
 
 ### Environment Variables
 
-Create a `.env` file in the project root (see `.env.example`):
+Install the local CLI from the repository root:
+
+```bash
+python -m pip install .
+taprepo --help
+taprepo init
+```
+
+For the legacy HTTP wrappers, install the optional HTTP client as well:
+
+```bash
+python -m pip install '.[legacy-http]'
+```
+
+The local CLI uses `~/.local/share/taprepo/taprepo.sqlite3` (or `TAPREPO_DB_PATH`) and does not need the HTTP server, credentials, or network. Its first command is `taprepo init`; it refuses to initialize an existing unrecognized database. It creates private database files on supported POSIX filesystems.
+
+For API/server mode, copy `API/.env.example` to `API/.env` and set a unique `SECRET_KEY` outside version control. The server and local CLI must point at the same database. Start with a new, absent path; `taprepo init` refuses to adopt an existing database:
+
+```bash
+export TAPREPO_DB_PATH="$HOME/.local/share/taprepo/taprepo.sqlite3"
+taprepo init
+```
+
+Configure the API environment (including that same `TAPREPO_DB_PATH`) and then create a superuser/start the server from `API`:
 
 ```ini
 SECRET_KEY='your-django-secret-key-here'
-DJANGO_DEBUG=False
+DEBUG=False
 ALLOWED_HOSTS='127.0.0.1,localhost'
+TAPREPO_DB_PATH=~/.local/share/taprepo/taprepo.sqlite3
 ```
 
-Then apply migrations and create a superuser:
-
 ```bash
-python manage.py migrate
+cd API
 python manage.py createsuperuser
 python manage.py runserver
 ```
+
+For an existing database, do not point `migrate` at the only copy; follow `docs/architecture/MIGRATION.md`.
 
 ## 🔐 Authentication
 
@@ -173,55 +202,37 @@ POST /parameters/
 }
 ```
 
-## 🖥 CLI Tools
+## 🖥 Local CLI and legacy HTTP wrappers
 
-Two standalone Python scripts are included for rapid terminal use during
-pentests.
+The `taprepo` CLI works directly against a local SQLite database. Example workflow:
 
-### Setup
+```bash
+taprepo init
+WORKSPACE_ID=$(taprepo workspace create --name client-a --json | python -c 'import json,sys; print(json.load(sys.stdin)["id"])')
+taprepo target add --workspace "$WORKSPACE_ID" --address example.com --ip 192.0.2.10 --json
+taprepo parameter add --workspace "$WORKSPACE_ID" --name user_id --site example.com --type IDOR
+taprepo document add notes.md --workspace "$WORKSPACE_ID"
+taprepo search "access control remediation" --workspace "$WORKSPACE_ID" --mode lexical --json
+taprepo export --workspace "$WORKSPACE_ID" --format jsonl --output client-a.jsonl
+taprepo backup --output client-a-backup.sqlite3
+taprepo restore --input client-a-backup.sqlite3 --dry-run
+```
 
-The scripts authenticate using a Django superuser account. Set your
-credentials as environment variables (or rely on the defaults):
+Select the workspace explicitly when more than one exists. A newly initialized database includes a hidden quarantine workspace for legacy data; it is not shown as a normal workspace. `semantic` and `hybrid` search modes are currently disabled and return a clearly marked lexical fallback; no embedding or generation provider is bundled.
+
+The executable `targets` and `parameters` scripts remain as compatibility clients for a running authenticated API. They require `TAPREPO_USER` and `TAPREPO_PASS`; no default credentials are used. `TAPREPO_URL` defaults to `http://127.0.0.1:8000`. These wrappers make HTTP requests; use `taprepo` for offline local operation.
 
 ```bash
 export TAPREPO_USER="your_user"
 export TAPREPO_PASS="your_password"
-export TAPREPO_URL="http://127.0.0.1:8000"   # optional, this is the default
+export TAPREPO_URL="http://127.0.0.1:8000"
+./parameters --get --site example.com --type SQLi
+./parameters --add --name user_id --type IDOR --site example.com
+./targets --all_subdomains
+./targets --address example.com
 ```
 
-### `parameters.py`
-
-```bash
-# Get all parameters
-python parameters.py --get --all
-
-# Filter by site and type
-python parameters.py --get --site example.com --type SQLi
-
-# Get top 10 most common parameters
-python parameters.py --get --top 10
-
-# Add a single parameter
-python parameters.py --add --name user_id --type IDOR --site example.com
-
-# Add multiple parameters from a file (one per line)
-python parameters.py --add --read params.txt --type XSS --site example.com
-```
-
-### `targets.py`
-
-```bash
-# Get all subdomains
-python targets.py --all_subdomains
-
-# Get full details of a target
-python targets.py --address example.com
-
-# Add a new target with subdomains and IPs
-python targets.py --add --address example.com --name "Example Corp" \
-  --sub '["dev.example.com","admin.example.com"]' \
-  --ip '["192.168.1.1"]'
-```
+Use the `/api/` Django project (`cd API && python manage.py test`) for server checks. See `docs/architecture/MIGRATION.md` before applying schema migrations to existing data.
 
 ## 🧪 How I Use This In A Pentest Workflow
 

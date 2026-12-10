@@ -1,0 +1,45 @@
+[build-system]
+requires = ["setuptools>=69"]
+build-backend = "setuptools.build_meta"
+
+[project]
+name = "taprepo-local"
+version = "2.0.0.dev0"
+description = "Local-first workspace repository for authorized security assessment records"
+readme = "README.md"
+requires-python = ">=3.12"
+dependencies = [
+  "Django==6.0.7",
+  "djangorestframework==3.17.2",
+  "djangorestframework-simplejwt==5.5.1",
+  "python-decouple==3.8",
+  "shared-rag-core @ git+https://github.com/RezaChabok/shared-rag-core.git@v0.1.0",
+]
+
+[project.optional-dependencies]
+legacy-http = ["requests==2.34.2"]
+
+[project.scripts]
+taprepo = "taprepo_cli:main"
+taprepo-reconcile = "taprepo_reconcile:main"
+
+[tool.setuptools]
+py-modules = ["taprepo_cli", "taprepo_backup", "taprepo_jsonl", "taprepo_reconcile", "taprepo_filesystem"]
+packages = [
+  "API",
+  "Knowledge",
+  "Knowledge.migrations",
+  "Parameter",
+  "Parameter.migrations",
+  "Target",
+  "Target.migrations",
+  "Workspace",
+  "Workspace.migrations",
+]
+
+[tool.setuptools.package-dir]
+API = "API/API"
+Knowledge = "API/Knowledge"
+Parameter = "API/Parameter"
+Target = "API/Target"
+Workspace = "API/Workspace"

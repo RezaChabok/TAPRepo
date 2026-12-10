@@ -7,23 +7,47 @@ class Type(models.Model):
         return f"{self.name}"
 
 
-class ParameterSite(models.Model):
-    address = models.TextField(unique=True)
+class Site(models.Model):
+    workspace = models.ForeignKey(
+        "Workspace.Workspace",
+        on_delete=models.PROTECT,
+        related_name="parameter_sites",
+    )
+    address = models.TextField()
+
+    class Meta:
+        constraints = [
+            models.UniqueConstraint(
+                fields=("workspace", "address"),
+                name="parameter_site_workspace_address_unique",
+            ),
+        ]
+
     def __str__(self):
         return f"{self.address}"
 
 
+# Backwards-compatible import name; the migration model/table is Parameter.Site.
+ParameterSite = Site
+
+
 class Parameter(models.Model):
+    workspace = models.ForeignKey(
+        "Workspace.Workspace",
+        on_delete=models.PROTECT,
+        related_name="parameters",
+    )
+    count = models.IntegerField(default=1, editable=False)
+
     class Meta:
         ordering = []
+        constraints = [
+            models.UniqueConstraint(fields=("workspace", "name"), name="parameter_workspace_name_unique"),
+        ]
 
-    name = models.TextField(unique=True)
+    name = models.TextField()
     type = models.ManyToManyField(Type, blank=True)
     site = models.ManyToManyField(ParameterSite, blank=True)
-
-    @property
-    def count(self):
-        return self.site.count()
 
     def __str__(self):
         return self.name

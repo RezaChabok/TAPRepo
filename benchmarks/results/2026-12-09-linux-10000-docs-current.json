@@ -1,0 +1,51 @@
+{
+  "environment": {
+    "platform": "Linux-7.3.8-300.fc45.x86_64-x86_64-with-glibc2.44",
+    "python": "3.14.9",
+    "sqlite": "3.53.1",
+    "cpu_count_reported": 4,
+    "measurement_note": "Single CLI subprocess per sample; ru_maxrss reports max child RSS on this process platform."
+  },
+  "workload": {
+    "records_requested": 10000,
+    "records_verified": 10000,
+    "search_repetitions": 30,
+    "search_query": "SharedTokenBluewhale",
+    "index_mode": "fts5_bm25",
+    "score_types_observed": [
+      "bm25"
+    ],
+    "search_statuses_observed": [
+      "ok"
+    ],
+    "degraded_reasons_observed": []
+  },
+  "measurements": {
+    "help_seconds": {
+      "samples": 30,
+      "p50": 0.0936016450000352,
+      "p95": 0.10643445100004101
+    },
+    "init_seconds": 9.919631310999648,
+    "workspace_create_seconds": 0.7237446700000874,
+    "jsonl_import_seconds": 32.23244401300008,
+    "search_cli_seconds": {
+      "samples": 30,
+      "p50": 0.6552512279999974,
+      "p95": 0.7596683289998509
+    },
+    "child_max_rss_kib": 69648,
+    "database_bytes": 8110080,
+    "integrity_check": "ok",
+    "import_result": {
+      "status": "imported",
+      "records": 10000,
+      "written_by_type": {
+        "document": 10000
+      },
+      "skipped_records": 0,
+      "skipped_documents": 0,
+      "workspace_id": 2
+    }
+  }
+}

@@ -8,15 +8,18 @@ import os
 import sys
 
 BASE_URL = os.environ.get('TAPREPO_URL', 'http://127.0.0.1:8000')
-USERNAME = os.environ.get('TAPREPO_USER', 'admin')
-PASSWORD = os.environ.get('TAPREPO_PASS', '#')
+USERNAME = os.environ.get('TAPREPO_USER')
+PASSWORD = os.environ.get('TAPREPO_PASS')
 
 def get_access_token():
+    if not USERNAME or not PASSWORD:
+        print('Set TAPREPO_USER and TAPREPO_PASS before using remote mode.', file=sys.stderr)
+        sys.exit(2)
     try:
         response = requests.post(f'{BASE_URL}/api/token/', json={
             'username': USERNAME,
             'password': PASSWORD
-        })
+        }, timeout=(3.05, 10))
         if response.status_code == 200:
             return response.json().get('access')
         else:
@@ -58,7 +61,8 @@ def get_parameters(site, top, type_name):
     if type_name:
         params['type'] = type_name
     
-    response = requests.get(f'{BASE_URL}/parameters/', params=params, headers=get_headers())
+    response = requests.get(f'{BASE_URL}/parameters/', params=params, headers=get_headers(), timeout=(3.05, 10))
+    response.raise_for_status()
     return response.json()
 
 def add_parameter(name, type_name=None, site=None):
@@ -68,7 +72,8 @@ def add_parameter(name, type_name=None, site=None):
     if site:
         data['site'] = site
     
-    response = requests.post(f'{BASE_URL}/parameters/', json=data, headers=get_headers())
+    response = requests.post(f'{BASE_URL}/parameters/', json=data, headers=get_headers(), timeout=(3.05, 10))
+    response.raise_for_status()
     return response.json()
 
 def add_parameters(params_list, type_name=None, site=None):
@@ -85,7 +90,8 @@ def add_parameters(params_list, type_name=None, site=None):
             max_retries = 3
             for attempt in range(max_retries):
                 try:
-                    response = requests.post(f'{BASE_URL}/parameters/', json=data, headers=get_headers())
+                    response = requests.post(f'{BASE_URL}/parameters/', json=data, headers=get_headers(), timeout=(3.05, 10))
+                    response.raise_for_status()
                     break
                 except requests.exceptions.RequestException as e:
                     print(f"Attempt {attempt+1} failed: {e}")
@@ -102,7 +108,8 @@ def add_parameters(params_list, type_name=None, site=None):
         if site:
             data['site'] = site
         
-        response = requests.post(f'{BASE_URL}/parameters/', json=data, headers=get_headers())
+        response = requests.post(f'{BASE_URL}/parameters/', json=data, headers=get_headers(), timeout=(3.05, 10))
+        response.raise_for_status()
         print(len(params_list), " parameter saved.")
         return response.json()
 

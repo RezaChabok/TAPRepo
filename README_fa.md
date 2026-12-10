@@ -20,14 +20,16 @@
 
 ## ⚙️ فناوری‌ها
 
-- **بک‌اند:** Python 3.x, Django 4.x, Django REST Framework
+- **بک‌اند:** Python 3.12+, Django 6.x، Django REST Framework
 - **احراز هویت:** JWT با استفاده از `djangorestframework-simplejwt`
   به همراه چرخش توکن و لیست سیاه (Blacklist)
 - **محدودیت نرخ:** کلاس‌های Throttling توکار DRF (قابل تنظیم برای هر View)
 - **تنظیمات:** `python-decouple` — اطلاعات محرمانه در فایل `.env`
   ذخیره می‌شوند و هرگز در کد قرار نمی‌گیرند
-- **پایگاه داده:** SQLite (محیط توسعه) / آماده برای PostgreSQL
+- **پایگاه داده:** SQLite به‌عنوان منبع اصلی دادهٔ محلی
 - **مستندات API:** DRF Browsable API
+
+لایهٔ جست‌وجوی دانش از هستهٔ سبک مشترک با VIH استفاده می‌کند. برای قرارداد adapter و اتصال پروژهٔ تازه، [راهنمای هستهٔ مشترک RAG](docs/architecture/SHARED_RAG_CORE.md) را ببینید.
 
 ## 🔒 ویژگی‌های امنیتی
 
@@ -50,25 +52,38 @@ cd TAPRepo
 python -m venv venv
 source venv/bin/activate      # Windows: venv\Scripts\activate
 pip install -r requirements.txt
+python -m pip install .
 ```
+
+فایل `requirements.txt` وابستگی‌های پایه و API را نصب می‌کند؛ نصب خود TAPRepo از `pyproject.toml` هستهٔ مشترک RAG را هم با نسخهٔ ثابت می‌گیرد. `requests` اختیاری است و فقط برای اسکریپت‌های HTTP قدیمی لازم می‌شود.
 
 ### متغیرهای محیطی
 
-یک فایل `.env` در ریشهٔ پروژه بسازید (مطابق نمونهٔ `.env.example`):
-
-```ini
-SECRET_KEY='کلید-محرمانه-جنگو-شما'
-DJANGO_DEBUG=False
-ALLOWED_HOSTS='127.0.0.1,localhost'
-```
-
-سپس migrationها را اعمال کنید و یک ابرکاربر بسازید:
+برای API، `API/.env.example` را به `API/.env` کپی کنید و `SECRET_KEY` یکتایی بسازید؛ مقدار نمونه را استفاده نکنید. CLI محلی و سرور باید از یک مسیر پایگاه داده استفاده کنند. ابتدا یک مسیر جدید و خالی انتخاب و آن را مقداردهی کنید؛ `taprepo init` پایگاه دادهٔ موجود و ناشناخته را نمی‌پذیرد:
 
 ```bash
-python manage.py migrate
+export TAPREPO_DB_PATH="$HOME/.local/share/taprepo/taprepo.sqlite3"
+taprepo init
+```
+
+در `API/.env` همین `TAPREPO_DB_PATH` را تنظیم کنید:
+
+```ini
+SECRET_KEY='یک-کلید-تصادفی-و-محرمانه'
+DEBUG=False
+ALLOWED_HOSTS='127.0.0.1,localhost'
+TAPREPO_DB_PATH=~/.local/share/taprepo/taprepo.sqlite3
+```
+
+سپس ابرکاربر بسازید و سرور را از پوشهٔ `API` اجرا کنید:
+
+```bash
+cd API
 python manage.py createsuperuser
 python manage.py runserver
 ```
+
+برای پایگاه دادهٔ موجود، `migrate` را روی تنها نسخه اجرا نکنید؛ ابتدا دستورالعمل `docs/architecture/MIGRATION.md` را دنبال کنید.
 
 ## 🔐 احراز هویت
 
@@ -174,56 +189,36 @@ POST /parameters/
 }
 ```
 
-## 🖥️ ابزارهای خط فرمان (CLI)
+## 🖥️ رابط محلی و ابزارهای HTTP قدیمی
 
-دو اسکریپت پایتون مستقل برای استفادهٔ سریع در ترمینال هنگام تست نفوذ
-ارائه شده است.
+فرمان `taprepo` مستقیماً با SQLite محلی کار می‌کند و به سرور HTTP، اعتبارنامه یا شبکه نیاز ندارد:
 
-### راه‌اندازی
+```bash
+python -m pip install .
+taprepo init
+WORKSPACE_ID=$(taprepo workspace create --name client-a --json | python -c 'import json,sys; print(json.load(sys.stdin)["id"])')
+taprepo target add --workspace "$WORKSPACE_ID" --address example.com --ip 192.0.2.10
+taprepo parameter add --workspace "$WORKSPACE_ID" --name user_id --site example.com --type IDOR
+taprepo document add notes.md --workspace "$WORKSPACE_ID"
+taprepo search "access control remediation" --workspace "$WORKSPACE_ID" --mode lexical --json
+taprepo export --workspace "$WORKSPACE_ID" --format jsonl --output client-a.jsonl
+taprepo backup --output client-a-backup.sqlite3
+taprepo restore --input client-a-backup.sqlite3 --dry-run
+```
 
-اسکریپت‌ها با استفاده از حساب ابرکاربر جنگو احراز هویت می‌شوند.
-می‌توانید اطلاعات کاربری را به‌عنوان متغیر محیطی تنظیم کنید
-(یا از مقادیر پیش‌فرض استفاده کنید):
+پایگاه داده به‌صورت پیش‌فرض در `~/.local/share/taprepo/taprepo.sqlite3` ساخته می‌شود؛ با `TAPREPO_DB_PATH` می‌توان مسیر را تغییر داد. اگر چند workspace دارید، شناسهٔ درست را با `--workspace` مشخص کنید. حالت‌های `semantic` و `hybrid` هنوز provider ندارند و به‌صورت آشکار به جست‌وجوی لغوی برمی‌گردند.
+
+اسکریپت‌های `targets` و `parameters` برای سازگاری حفظ شده‌اند، اما به API احراز هویت‌شده و در حال اجرا درخواست HTTP می‌فرستند. برای آن‌ها بستهٔ اختیاری `requests` را با `python -m pip install '.[legacy-http]'` نصب کنید و اعتبارنامه را صریحاً تنظیم کنید؛ هیچ اعتبارنامهٔ پیش‌فرضی وجود ندارد:
 
 ```bash
 export TAPREPO_USER="your_user"
 export TAPREPO_PASS="your_password"
-export TAPREPO_URL="http://127.0.0.1:8000"   # اختیاری، پیش‌فرض همین است
+export TAPREPO_URL="http://127.0.0.1:8000"
+./parameters --get --site example.com --type SQLi
+./targets --all_subdomains
 ```
 
-### `parameters.py`
-
-```bash
-# دریافت تمام پارامترها
-python parameters.py --get --all
-
-# فیلتر بر اساس سایت و نوع
-python parameters.py --get --site example.com --type SQLi
-
-# دریافت ۱۰ پارامتر پرتکرار
-python parameters.py --get --top 10
-
-# افزودن یک پارامتر تکی
-python parameters.py --add --name user_id --type IDOR --site example.com
-
-# افزودن چندین پارامتر از یک فایل (هر خط یک پارامتر)
-python parameters.py --add --read params.txt --type XSS --site example.com
-```
-
-### `targets.py`
-
-```bash
-# دریافت تمام زیردامنه‌ها
-python targets.py --all_subdomains
-
-# دریافت جزئیات کامل یک هدف
-python targets.py --address example.com
-
-# افزودن یک هدف جدید با زیردامنه‌ها و IPها
-python targets.py --add --address example.com --name "Example Corp" \
-  --sub '["dev.example.com","admin.example.com"]' \
-  --ip '["192.168.1.1"]'
-```
+پیش از اجرای migration روی داده‌های موجود، دستورالعمل `docs/architecture/MIGRATION.md` را بخوانید.
 
 ## 🧪 نحوهٔ استفاده در فرایند تست نفوذ
 

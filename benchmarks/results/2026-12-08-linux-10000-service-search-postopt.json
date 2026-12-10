@@ -1,0 +1,25 @@
+{
+  "environment": {
+    "platform": "Linux-7.3.8-300.fc45.x86_64-x86_64-with-glibc2.44",
+    "python": "3.14.9",
+    "sqlite": "3.53.1"
+  },
+  "workload": {
+    "documents_verified": 10000,
+    "samples": 30,
+    "warmup_samples": 1,
+    "query": "SharedTokenBluewhale",
+    "retrieval_mode": "direct search_documents service; FTS5",
+    "result_count_per_sample": 5
+  },
+  "measurements": {
+    "service_search_seconds": {
+      "p50": 0.02684474899797351,
+      "p95": 0.029256259000248974
+    },
+    "sql_queries_per_sample": 4,
+    "import_records": 10000,
+    "integrity_check": "ok"
+  },
+  "measurement_note": "Direct in-process service timing excludes CLI/Python/Django process startup. Synthetic records were imported into a private scratch SQLite database. The one-off measurement harness was executed inline and is not yet a checked-in standalone runner."
+}

@@ -1,64 +1,92 @@
-
-from rest_framework import viewsets
+from django.db.models import Prefetch, Q
+from rest_framework import status, viewsets
 from rest_framework.decorators import action
-from rest_framework.permissions import IsAuthenticated, AllowAny
+from rest_framework.exceptions import NotFound, ValidationError
+from rest_framework.permissions import IsAuthenticated
 from rest_framework.response import Response
-from .models import Target, Subdomain, IP, CIDR, ASN, Vulnerability, Site
-from .serializers import TargetSerializer, SubdomainSerializer, IPSerializer, CIDRSerializer, ASNSerializer, VulnerabilitySerializer, SiteSerializer
-from django.http import JsonResponse
+
+from .models import Site, Subdomain, Target
+from .serializers import SubdomainSerializer, TargetSerializer, TargetWriteSerializer
+from .services import save_target
+from Workspace.permissions import WorkspaceRolePermission
+from Workspace.services import resolve_membership
+
 
 class TargetViewSet(viewsets.ModelViewSet):
     serializer_class = TargetSerializer
-    permission_classes = [IsAuthenticated]
+    permission_classes = [IsAuthenticated, WorkspaceRolePermission]
+
+    def get_workspace_membership(self):
+        if not hasattr(self, "_workspace_membership"):
+            self._workspace_membership = resolve_membership(self.request)
+        return self._workspace_membership
 
     def get_queryset(self):
-        address = self.request.query_params.get('address')
-        if address is None: return Target.objects.all()
-        target = Target.objects.filter(address=address)
-        if len(target) == 0:
-            target = Site.objects.filter(address=address)  
-        if target is None:
-            return Response({'error': 'No target found with the given address'}, status=404)              
-        return target
-        
-    @action(detail=False, methods=['get'])
+        membership = self.get_workspace_membership()
+        scoped_sites = Site.objects.filter(workspace=membership.workspace).prefetch_related(
+            "subdomains", "ips", "cidrs", "asns", "vulnerabilities",
+        )
+        queryset = Target.objects.prefetch_related(
+            "subdomains", "ips", "cidrs", "asns", "vulnerabilities",
+            Prefetch("SubSite", queryset=scoped_sites),
+        ).filter(workspace=membership.workspace).order_by("id")
+        address = self.request.query_params.get("address")
+        if address:
+            queryset = queryset.filter(address=address)
+        return queryset
+
+    @action(detail=False, methods=["get"])
     def all_subdomains(self, request):
-        subdomains = Subdomain.objects.all()
-        serializer = SubdomainSerializer(subdomains, many=True)
-        return Response(serializer.data)
-    
+        workspace = self.get_workspace_membership().workspace
+        subdomains = Subdomain.objects.filter(
+            Q(target__workspace=workspace) | Q(site__workspace=workspace),
+        ).distinct().order_by("address")
+        return Response(SubdomainSerializer(subdomains, many=True).data)
+
     def create(self, request, *args, **kwargs):
-        address = request.data.get('address')
-        target, created = Target.objects.get_or_create(address=address)
+        membership = self.get_workspace_membership()
+        write_serializer = TargetWriteSerializer(data=request.data)
+        write_serializer.is_valid(raise_exception=True)
+        target, _ = save_target(write_serializer.validated_data, workspace=membership.workspace)
+        return Response(self.get_serializer(target).data, status=status.HTTP_200_OK)
 
-        if 'name' in request.data:
-            target.name = request.data.get('name')
-        if 'behind_cdn' in request.data:
-            target.behind_cdn = request.data.get('behind_cdn')
+    def update(self, request, *args, **kwargs):
+        partial = kwargs.pop("partial", False)
+        membership = self.get_workspace_membership()
+        target = self.get_object()
+        serializer = TargetWriteSerializer(data=request.data, partial=partial)
+        serializer.is_valid(raise_exception=True)
+        values = serializer.validated_data
+        values.setdefault("address", target.address)
 
-        target.add_related_items('subdomains', request.data.get('subdomains'), Subdomain)
-        target.add_related_items('ips', request.data.get('ips'), IP, field_key='ip')
-        target.add_related_items('cidrs', request.data.get('cidrs'), CIDR, field_key='ip')
-        target.add_related_items('asns', request.data.get('asns'), ASN, field_key='ip')
-        target.add_vulnerabilities(request.data.get('vulnerabilities'))
+        if values["address"] != target.address and Target.objects.filter(
+            workspace=membership.workspace,
+            address=values["address"],
+        ).exclude(pk=target.pk).exists():
+            raise ValidationError({"address": "A target with this address already exists in the workspace."})
 
-        target.save()
-        serializer = self.get_serializer(target)
-        return Response(serializer.data)
-
-    @action(detail=False, methods=['put'])
-    def update_target(self, request, pk=None):
-        address = request.data.get('address')
-        target = Target.objects.filter(address=address).first()
+        target, _ = save_target(values, workspace=membership.workspace, instance=target)
         if target is None:
-            return Response({'error': 'No target found with the given address'}, status=404)
+            raise NotFound("Target no longer exists in the selected workspace.")
+        return Response(TargetSerializer(target).data)
 
-        target.add_related_items('subdomains', request.data.get('subdomains'), Subdomain)
-        target.add_related_items('ips', request.data.get('ips'), IP, field_key='ip')
-        target.add_related_items('cidrs', request.data.get('cidrs'), CIDR, field_key='ip')
-        target.add_related_items('asns', request.data.get('asns'), ASN, field_key='ip')
-        target.add_vulnerabilities(request.data.get('vulnerabilities'))
+    def partial_update(self, request, *args, **kwargs):
+        kwargs["partial"] = True
+        return self.update(request, *args, **kwargs)
 
-        target.save()
-        serializer = TargetSerializer(target)
-        return Response(serializer.data)
+    @action(detail=False, methods=["put"])
+    def update_target(self, request, pk=None):
+        membership = self.get_workspace_membership()
+        write_serializer = TargetWriteSerializer(data=request.data)
+        write_serializer.is_valid(raise_exception=True)
+        target, _ = save_target(
+            write_serializer.validated_data,
+            workspace=membership.workspace,
+            existing_only=True,
+        )
+        if target is None:
+            return Response(
+                {"error": "No target found with the given address"},
+                status=status.HTTP_404_NOT_FOUND,
+            )
+        return Response(self.get_serializer(target).data)
