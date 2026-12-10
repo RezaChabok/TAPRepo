@@ -1,0 +1,112 @@
+{% extends "dashboard/base.html" %}
+{% block title %}خانهٔ عملیات | Pentest Workbench{% endblock %}
+{% block content %}
+  <section class="hero">
+    <div class="hero-copy">
+      <div class="eyebrow"><span class="eyebrow-line"></span> مرکز فرمان عملیات امنیتی <span class="eyebrow-index">/ 01</span></div>
+      <h1>همهٔ مسیر تست،<br><span>در یک قاب روشن.</span></h1>
+      <p>ارزیابی‌ها، دارایی‌ها، یافته‌ها و هوش تهدید را از یک پنل ببین؛ داده‌های هر ماژول در منبع خودش باقی می‌ماند.</p>
+      <div class="hero-actions">
+        <a class="button button-primary" href="{% url 'dashboard-module' 'engagements' %}">مشاهدهٔ ارزیابی‌ها <span aria-hidden="true">←</span></a>
+        {% if can_edit %}<a class="button button-quiet" href="{% url 'dashboard-create' 'engagements' %}">ارزیابی جدید <span aria-hidden="true">＋</span></a>{% endif %}
+      </div>
+      <div class="hero-meta"><span class="status-led"></span> فضای کاری {{ workspace.name }} <span class="meta-divider">/</span> نقش {{ membership.get_role_display }}</div>
+    </div>
+    <div class="hero-visual" aria-label="خلاصهٔ ارزیابی فعال">
+      <div class="orbit orbit-one"></div><div class="orbit orbit-two"></div><div class="orbit orbit-three"></div>
+      <div class="orbit-cross orbit-cross-a"></div><div class="orbit-cross orbit-cross-b"></div>
+      <div class="orbit-center"><span class="orbit-core">TR</span><small>CONTROL CENTER</small></div>
+      <div class="signal-tag signal-tag-top"><span class="signal-dot"></span> LIVE WORKSPACE</div>
+      <div class="signal-tag signal-tag-bottom">TARGETS <strong>{{ modules.1.count|default:0|stringformat:"02d" }}</strong></div>
+      <div class="spotlight">
+        <span class="spotlight-label">ارزیابی روی میز</span>
+        {% if spotlight %}
+          <a href="{% url 'dashboard-detail' 'engagements' spotlight.id %}">{{ spotlight.title }}</a>
+          <span class="spotlight-phase">{{ spotlight.current_phase|default:"مرحله ثبت نشده" }} <i></i> {{ spotlight.get_status_display }}</span>
+        {% else %}
+          <strong>هنوز ارزیابی فعالی نیست</strong>
+          <span class="spotlight-phase">با ثبت ارزیابی، جریان کار را آغاز کن.</span>
+        {% endif %}
+      </div>
+    </div>
+  </section>
+
+  <section class="metric-grid" aria-label="شاخص‌های فضای کاری">
+    <div class="metric"><div class="metric-top"><span>ارزیابی فعال</span><span class="metric-glyph">↗</span></div><strong>{{ active_count|default:0 }}</strong><small>در حال انجام</small></div>
+    <div class="metric"><div class="metric-top"><span>تارگت داخل محدوده</span><span class="metric-glyph">◎</span></div><strong>{{ in_scope_count|default:0 }}</strong><small>در scope ارزیابی‌ها</small></div>
+    <div class="metric"><div class="metric-top"><span>یافتهٔ باز</span><span class="metric-glyph">◇</span></div><strong>{{ open_findings_count|default:0 }}</strong><small>نیازمند پیگیری</small></div>
+    <div class="metric"><div class="metric-top"><span>شواهد ثبت‌شده</span><span class="metric-glyph">▣</span></div><strong>{{ modules.4.count|default:0 }}</strong><small>فایل خصوصی</small></div>
+  </section>
+
+  <section class="section-block" aria-labelledby="modules-title">
+    <div class="section-heading">
+      <div><div class="eyebrow">WORKSPACE MODULES</div><h2 id="modules-title">ابزارهای فضای کاری</h2><p>برای دیدن و مدیریت هر بخش، از همین داشبورد وارد شو.</p></div>
+      <span class="section-counter">{{ modules|length|stringformat:"02d" }} / ماژول</span>
+    </div>
+    <div class="module-grid">
+      {% for module in modules %}
+        <a class="module-card module-{{ module.key }}" href="{{ module.url }}" data-module="{{ module.key }}">
+          <div class="module-card-top"><span class="module-icon" aria-hidden="true">{% if module.key == 'engagements' %}◉{% elif module.key == 'targets' %}⌖{% elif module.key == 'findings' %}◇{% elif module.key == 'parameters' %}⌗{% elif module.key == 'artifacts' %}▣{% elif module.key == 'knowledge' %}▤{% elif module.key == 'vih' %}◈{% else %}⌁{% endif %}</span><span class="module-arrow" aria-hidden="true">↖</span></div>
+          <div class="module-card-copy"><h3>{{ module.title }}</h3><p>{{ module.description }}</p></div>
+          <div class="module-card-bottom"><strong>{{ module.count }}</strong><span>رکورد <span class="thin-arrow">←</span></span></div>
+        </a>
+      {% endfor %}
+    </div>
+  </section>
+
+  <section class="section-block recent-block" aria-labelledby="recent-title">
+    <div class="section-heading">
+      <div><div class="eyebrow">ACTIVITY STREAM</div><h2 id="recent-title">آخرین تغییرات</h2><p>چیزی که اخیراً در این فضای کاری ثبت شده است.</p></div>
+    </div>
+    <div class="overview-grid">
+      <article class="overview-panel">
+        <div class="panel-heading"><h3>ارزیابی‌ها</h3><a href="{% url 'dashboard-module' 'engagements' %}">مشاهدهٔ همه <span aria-hidden="true">←</span></a></div>
+        <div class="panel-content">
+          {% for engagement in recent_engagements %}
+            <a class="overview-row" href="{% url 'dashboard-detail' 'engagements' engagement.id %}">
+              <span class="row-marker marker-purple"></span>
+              <span class="row-main"><strong>{{ engagement.title }}</strong><small>{{ engagement.current_phase|default:"مرحله ثبت نشده" }}</small></span>
+              <span class="pill tone-{{ engagement.status }}">{{ engagement.get_status_display }}</span>
+            </a>
+          {% empty %}<div class="empty-mini">هنوز ارزیابی‌ای ثبت نشده است.</div>{% endfor %}
+        </div>
+      </article>
+      <article class="overview-panel">
+        <div class="panel-heading"><h3>یافته‌ها</h3><a href="{% url 'dashboard-module' 'findings' %}">مشاهدهٔ همه <span aria-hidden="true">←</span></a></div>
+        <div class="panel-content">
+          {% for finding in recent_findings %}
+            <a class="overview-row" href="{% url 'dashboard-detail' 'findings' finding.id %}">
+              <span class="row-marker marker-coral"></span>
+              <span class="row-main"><strong>{{ finding.name|default:"یافتهٔ بدون عنوان" }}</strong><small>{{ finding.primary_target.address|default:"بدون تارگت" }}</small></span>
+              <span class="pill tone-{{ finding.severity|default:'neutral' }}">{{ finding.get_severity_display|default:"ثبت نشده" }}</span>
+            </a>
+          {% empty %}<div class="empty-mini">هنوز یافته‌ای ثبت نشده است.</div>{% endfor %}
+        </div>
+      </article>
+      <article class="overview-panel">
+        <div class="panel-heading"><h3>تارگت‌ها</h3><a href="{% url 'dashboard-module' 'targets' %}">مشاهدهٔ همه <span aria-hidden="true">←</span></a></div>
+        <div class="panel-content">
+          {% for target in recent_targets %}
+            <a class="overview-row" href="{% url 'dashboard-detail' 'targets' target.id %}">
+              <span class="row-marker marker-teal"></span>
+              <span class="row-main"><strong>{{ target.name|default:target.address }}</strong><small class="mono">{{ target.address|default:"بدون نشانی" }}</small></span>
+              <span class="row-chevron" aria-hidden="true">↖</span>
+            </a>
+          {% empty %}<div class="empty-mini">هنوز تارگتی ثبت نشده است.</div>{% endfor %}
+        </div>
+      </article>
+      <article class="overview-panel">
+        <div class="panel-heading"><h3>رویدادها</h3><a href="{% url 'dashboard-module' 'activity' %}">مشاهدهٔ همه <span aria-hidden="true">←</span></a></div>
+        <div class="panel-content">
+          {% for event in recent_events %}
+            <a class="overview-row" href="{% url 'dashboard-detail' 'activity' event.id %}">
+              <span class="row-marker marker-amber"></span>
+              <span class="row-main"><strong>{{ event.summary }}</strong><small>{{ event.engagement.title }} · {{ event.created_at|date:"Y/m/d H:i" }}</small></span>
+              <span class="row-chevron" aria-hidden="true">↖</span>
+            </a>
+          {% empty %}<div class="empty-mini">هنوز رویدادی ثبت نشده است.</div>{% endfor %}
+        </div>
+      </article>
+    </div>
+  </section>
+{% endblock %}

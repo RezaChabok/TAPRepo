@@ -1,11 +1,12 @@
 import hashlib
+import json
 from django.db import connection, transaction
 from django.db.models import F
 from django.db.utils import DatabaseError
 from rag_core.normalization import normalize_search_text
 from rag_core.retrieval import build_fts5_query, extract_query_terms
 
-from .models import Document, DocumentRevision
+from .models import Document, DocumentRevision, MethodologyProposal
 
 
 MAX_DOCUMENT_BYTES = 256 * 1024
@@ -248,6 +249,50 @@ def delete_document(document: Document) -> None:
     document.delete()
 
 
+@transaction.atomic
+def publish_accepted_methodology_proposal(proposal: MethodologyProposal) -> Document:
+    """Publish an approved change as versioned, searchable workspace knowledge."""
+    original_proposal = proposal
+    proposal = MethodologyProposal.objects.select_for_update().get(pk=proposal.pk)
+    if proposal.status != MethodologyProposal.Status.ACCEPTED:
+        raise ValueError("Only accepted methodology proposals can be published.")
+    if proposal.accepted_document_id:
+        original_proposal.accepted_document_id = proposal.accepted_document_id
+        return proposal.accepted_document
+
+    references = []
+    for citation in proposal.citations:
+        reference = {
+            "article_id": citation.get("article_id", ""),
+            "chunk_id": citation.get("chunk_id", ""),
+            "citation": citation.get("citation", ""),
+        }
+        references.append(json.dumps(reference, ensure_ascii=False, sort_keys=True))
+    content = (
+        f"Methodology key: {proposal.methodology_key}\n"
+        f"Change type: {proposal.get_change_type_display()}\n"
+        f"Change summary:\n{proposal.change_summary}\n\n"
+        f"Rationale:\n{proposal.rationale}\n\n"
+        f"Proposed checks:\n{proposal.proposed_checks}\n\n"
+        f"Affected technologies: {', '.join(proposal.affected_technologies) or 'Unspecified'}\n"
+        f"Reviewer confidence: {proposal.confidence}\n"
+        "Evidence pointers (retrieve the untrusted source text from VIH before relying on it):\n"
+        + "\n".join(f"- {reference}" for reference in references)
+    )
+    document = _create_document_in_transaction(
+        workspace=proposal.workspace,
+        title=f"Methodology: {proposal.methodology_key} — {proposal.title}"[:MAX_TITLE_LENGTH],
+        content=content,
+        source_type=Document.SourceType.NOTE,
+        source_label=f"approved-methodology:proposal-{proposal.pk}",
+    )
+    proposal.accepted_document = document
+    proposal.save(update_fields=("accepted_document", "updated_at"))
+    original_proposal.accepted_document = document
+    original_proposal.accepted_document_id = document.pk
+    return document
+
+
 def _fts_query(query: str) -> str:
     return build_fts5_query(
         query, max_characters=MAX_QUERY_LENGTH, max_terms=MAX_QUERY_TERMS
@@ -267,16 +312,46 @@ def _source_offset(text: str, normalized_offset: int) -> int:
     return max(0, low - 1)
 
 
+def _document_context_sql(*, engagement=None, target=None, source_label_prefix=None):
+    clauses = []
+    params = []
+    if engagement is not None:
+        clauses.append("AND (d.engagement_id IS NULL OR d.engagement_id=%s)")
+        params.append(engagement.pk)
+    else:
+        clauses.append("AND d.engagement_id IS NULL")
+    if target is not None:
+        clauses.append("AND (d.target_id IS NULL OR d.target_id=%s)")
+        params.append(target.pk)
+    elif engagement is None:
+        clauses.append("AND d.target_id IS NULL")
+    if source_label_prefix is not None:
+        clauses.append("AND d.source_label LIKE %s")
+        params.append(f"{source_label_prefix}%")
+    return " ".join(clauses), params
+
+
 @transaction.atomic
-def _bounded_fallback(workspace, terms: list[str], limit: int) -> list[dict]:
+def _bounded_fallback(
+    workspace,
+    terms: list[str],
+    limit: int,
+    *,
+    engagement=None,
+    target=None,
+    source_label_prefix=None,
+) -> list[dict]:
+    context_sql, context_params = _document_context_sql(
+        engagement=engagement, target=target, source_label_prefix=source_label_prefix
+    )
     with connection.cursor() as cursor:
         cursor.execute(
             """SELECT COUNT(*), COALESCE(SUM(LENGTH(CAST(r.content AS BLOB))), 0)
                FROM taprepo_document AS d
                JOIN taprepo_document_revision AS r
                  ON r.document_id=d.id AND r.number=d.current_revision
-               WHERE d.workspace_id=%s""",
-            [workspace.pk],
+               WHERE d.workspace_id=%s """ + context_sql,
+            [workspace.pk, *context_params],
         )
         document_count, total_bytes = cursor.fetchone()
         if document_count > FALLBACK_MAX_DOCUMENTS:
@@ -286,14 +361,16 @@ def _bounded_fallback(workspace, terms: list[str], limit: int) -> list[dict]:
 
         cursor.execute(
             """SELECT d.id, d.title, d.source_type, d.source_label,
+                      d.engagement_id, d.target_id, d.finding_id,
                       r.id, r.number, r.content
                FROM taprepo_document AS d
                JOIN taprepo_document_revision AS r
                  ON r.document_id=d.id AND r.number=d.current_revision
                WHERE d.workspace_id=%s
+               """ + context_sql + """
                ORDER BY d.id
                LIMIT %s""",
-            [workspace.pk, FALLBACK_MAX_DOCUMENTS + 1],
+            [workspace.pk, *context_params, FALLBACK_MAX_DOCUMENTS + 1],
         )
         rows = []
         while batch := cursor.fetchmany(16):
@@ -303,7 +380,18 @@ def _bounded_fallback(workspace, terms: list[str], limit: int) -> list[dict]:
 
     matches = []
     normalized_terms = [term.casefold() for term in terms]
-    for document_id, title, source_type, source_label, revision_id, number, content in rows:
+    for (
+        document_id,
+        title,
+        source_type,
+        source_label,
+        engagement_id,
+        target_id,
+        finding_id,
+        revision_id,
+        number,
+        content,
+    ) in rows:
         normalized_title = normalize_search_text(title).casefold()
         normalized_content = normalize_search_text(content).casefold()
         searchable = f"{normalized_title}\n{normalized_content}"
@@ -327,6 +415,9 @@ def _bounded_fallback(workspace, terms: list[str], limit: int) -> list[dict]:
             "title": title,
             "source_type": source_type,
             "source_label": source_label,
+            "engagement_id": engagement_id,
+            "target_id": target_id,
+            "finding_id": finding_id,
             "excerpt": excerpt,
             "rank": 0,
             "score_type": "bounded_text_fallback",
@@ -338,7 +429,15 @@ def _bounded_fallback(workspace, terms: list[str], limit: int) -> list[dict]:
     return matches[:limit]
 
 
-def search_documents(workspace, query: str, *, limit: int = 5) -> list[dict]:
+def search_documents(
+    workspace,
+    query: str,
+    *,
+    limit: int = 5,
+    engagement=None,
+    target=None,
+    source_label_prefix=None,
+) -> list[dict]:
     if not isinstance(query, str) or not query.strip() or len(query) > MAX_QUERY_LENGTH:
         raise ValueError(f"query must contain 1–{MAX_QUERY_LENGTH} characters")
     if not 1 <= limit <= MAX_SEARCH_RESULTS:
@@ -347,12 +446,23 @@ def search_documents(workspace, query: str, *, limit: int = 5) -> list[dict]:
     terms = extract_query_terms(
         query, max_characters=MAX_QUERY_LENGTH, max_terms=MAX_QUERY_TERMS
     )
+    context_sql, context_params = _document_context_sql(
+        engagement=engagement, target=target, source_label_prefix=source_label_prefix
+    )
     if not ensure_fts_index():
-        return _bounded_fallback(workspace, terms, limit)
+        return _bounded_fallback(
+            workspace,
+            terms,
+            limit,
+            engagement=engagement,
+            target=target,
+            source_label_prefix=source_label_prefix,
+        )
 
     with connection.cursor() as cursor:
         cursor.execute(
             f"""SELECT d.id, r.id, r.number, d.title, d.source_type, d.source_label,
+                      d.engagement_id, d.target_id, d.finding_id,
                       snippet({FTS_TABLE}, -1, '‹', '›', ' … ', 22),
                       bm25({FTS_TABLE})
                FROM {FTS_TABLE}
@@ -363,9 +473,10 @@ def search_documents(workspace, query: str, *, limit: int = 5) -> list[dict]:
                  AND CAST({FTS_TABLE}.workspace_id AS INTEGER)=%s
                  AND d.workspace_id=%s
                  AND d.current_revision=r.number
+                 {context_sql}
                ORDER BY bm25({FTS_TABLE}) ASC, d.id ASC, r.id ASC
                LIMIT %s""",
-            [match_query, workspace.pk, workspace.pk, limit],
+            [match_query, workspace.pk, workspace.pk, *context_params, limit],
         )
         rows = cursor.fetchall()
     return [
@@ -376,10 +487,13 @@ def search_documents(workspace, query: str, *, limit: int = 5) -> list[dict]:
             "title": row[3],
             "source_type": row[4],
             "source_label": row[5],
-            "excerpt": row[6],
+            "engagement_id": row[6],
+            "target_id": row[7],
+            "finding_id": row[8],
+            "excerpt": row[9],
             "rank": rank,
             "score_type": "bm25",
-            "score": float(row[7]),
+            "score": float(row[10]),
         }
         for rank, row in enumerate(rows, 1)
     ]

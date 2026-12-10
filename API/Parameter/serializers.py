@@ -59,3 +59,8 @@ class ParameterSerializer(serializers.ModelSerializer):
     class Meta:
         model = Parameter
         fields = ["name", "type", "site", "count"]
+
+
+class ParameterV1Serializer(ParameterSerializer):
+    class Meta(ParameterSerializer.Meta):
+        fields = ["id", *ParameterSerializer.Meta.fields]

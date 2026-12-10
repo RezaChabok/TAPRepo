@@ -1,0 +1,64 @@
+{% extends "dashboard/base.html" %}
+{% block title %}{{ detail_title }} | Pentest Workbench{% endblock %}
+{% block content %}
+  <div class="page-heading detail-heading">
+    <div>
+      <a class="back-link" href="{{ module.url }}"><span aria-hidden="true">→</span> بازگشت به {{ module.title }}</a>
+      <div class="eyebrow"><span class="eyebrow-line"></span> {{ detail_eyebrow|default:module.title }}</div>
+      <h1>{{ detail_title }}</h1>
+      {% if detail_subtitle %}<p>{{ detail_subtitle }}</p>{% endif %}
+      {% if detail_badge %}<span class="pill tone-{{ detail_tone|default:'neutral' }}">{{ detail_badge }}</span>{% endif %}
+    </div>
+    {% if actions %}
+      <div class="page-actions">{% for action in actions %}<a class="button {% if action.primary %}button-primary{% else %}button-quiet{% endif %}" href="{{ action.url }}">{{ action.label }} <span aria-hidden="true">←</span></a>{% endfor %}</div>
+    {% endif %}
+  </div>
+
+  {% if fields %}
+    <section class="detail-surface" aria-labelledby="detail-info-title">
+      <div class="surface-heading"><span class="surface-heading-icon" aria-hidden="true">▤</span><h2 id="detail-info-title">اطلاعات ثبت‌شده</h2></div>
+      <dl class="detail-grid">
+        {% for field in fields %}
+          <div class="detail-field"><dt>{{ field.label }}</dt><dd>{% if field.url %}<a href="{{ field.url }}">{{ field.value|default_if_none:"—" }}</a>{% else %}{{ field.value|default_if_none:"—" }}{% endif %}</dd></div>
+        {% endfor %}
+      </dl>
+    </section>
+  {% endif %}
+
+  {% if body %}
+    <section class="detail-surface" aria-labelledby="detail-body-title">
+      <div class="surface-heading"><span class="surface-heading-icon" aria-hidden="true">≡</span><h2 id="detail-body-title">شرح و یادداشت</h2></div>
+      <div class="detail-body">{{ body|linebreaksbr }}</div>
+    </section>
+  {% endif %}
+
+  {% for section in sections %}
+    <section class="detail-surface related-surface" aria-labelledby="section-{{ forloop.counter }}">
+      <div class="surface-heading">
+        <span class="surface-heading-icon" aria-hidden="true">⌁</span>
+        <h2 id="section-{{ forloop.counter }}">{{ section.title }}</h2>
+        <span class="surface-count">{{ section.items|length }}</span>
+        {% if section.action_url %}<a class="surface-action" href="{{ section.action_url }}">{{ section.action_label|default:"افزودن" }} <span aria-hidden="true">＋</span></a>{% endif %}
+      </div>
+      {% if section.items %}
+        <div class="related-list">
+          {% for item in section.items %}
+            <div class="related-row">
+              <a class="related-main" href="{{ item.url }}">
+                <span class="related-dot" aria-hidden="true"></span>
+                <span class="related-copy">
+                  {% if item.eyebrow %}<small>{{ item.eyebrow }}</small>{% endif %}
+                  <strong>{{ item.title }}</strong>
+                  {% if item.subtitle %}<small>{{ item.subtitle }}</small>{% endif %}
+                  {% if item.meta %}<span class="related-meta">{% for part in item.meta %}<span>{{ part }}</span>{% endfor %}</span>{% endif %}
+                </span>
+              </a>
+              {% if item.badge %}<span class="pill tone-{{ item.tone|default:'neutral' }}">{{ item.badge }}</span>{% endif %}
+              {% if item.action_url %}<a class="related-action" href="{{ item.action_url }}">{{ item.action_label|default:"ویرایش" }}</a>{% endif %}
+            </div>
+          {% endfor %}
+        </div>
+      {% else %}<div class="empty-inline">هنوز موردی در این بخش ثبت نشده است.</div>{% endif %}
+    </section>
+  {% endfor %}
+{% endblock %}

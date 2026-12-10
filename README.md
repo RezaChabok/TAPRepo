@@ -21,6 +21,11 @@ TAPRepo solves this by allowing me to:
 - Later query by site, type, or parameter name for faster, more structured
   testing
 
+Assessment data follows one hierarchy: **Workspace (client) → Engagement
+(authorized test) → Targets/assets → Findings, artifacts, documents, and an
+append-only activity timeline**. Target inventory stays reusable across
+engagements; scope status and findings belong to a specific engagement.
+
 ## ⚙️ Tech Stack
 
 - **Backend:** Python 3.12+, Django 6.x, Django REST Framework
@@ -30,6 +35,8 @@ TAPRepo solves this by allowing me to:
 - **Configuration:** `python-decouple` — secrets stored in `.env`, never in code
 - **Database:** SQLite as the local source of truth
 - **API Docs:** DRF Browsable API
+- **Dashboard:** a Persian RTL workspace interface with module lists, detail pages, and browser forms
+- **VIH integration:** an optional read-only SQLite/PostgreSQL feed and local RAG module, with authenticated agent API routes
 
 The knowledge retrieval layer shares lightweight RAG primitives with VIH. See [the shared RAG core guide](docs/architecture/SHARED_RAG_CORE.md) for the adapter contract and adding another project.
 
@@ -88,6 +95,7 @@ SECRET_KEY='your-django-secret-key-here'
 DEBUG=False
 ALLOWED_HOSTS='127.0.0.1,localhost'
 TAPREPO_DB_PATH=~/.local/share/taprepo/taprepo.sqlite3
+TAPREPO_ARTIFACT_ROOT=~/.local/share/taprepo/artifacts
 ```
 
 ```bash
@@ -100,7 +108,10 @@ For an existing database, do not point `migrate` at the only copy; follow `docs/
 
 ## 🔐 Authentication
 
-TAPRepo uses JWT exclusively. Obtain an access token:
+The API uses JWT for agent access. Human dashboard access uses a Django login
+session at `/dashboard/login/`; open the dashboard at `/dashboard/`. Module
+cards and records open dashboard pages for browsing and editing assessment
+data. The programmatic OpenAPI schema is at `/api/schema/`. Obtain an API access token:
 
 ```
 POST /api/token/
@@ -138,6 +149,67 @@ The old refresh token is automatically **blacklisted** and a new pair is
 issued.
 
 ## 📡 API Overview
+
+The VIH module appears in the dashboard when connected. Configure
+`VIH_DATABASE_URL` (SQLite or PostgreSQL) and, if using its local FTS5 index,
+`VIH_RAG_DB_PATH` (SQLite) in `API/.env`. The dashboard opens both stores
+read-only; it does not run VIH scrapers, send Telegram messages, or create
+the databases. PostgreSQL connections use a read-only transaction; install
+`python -m pip install '.[vih-postgres]'` and use a database account with only
+`SELECT` privileges. Agent endpoints use TAPRepo JWT authentication:
+
+- `GET /api/v1/vih/summary/`
+- `GET /api/v1/vih/tweets/?q=idor&limit=20&offset=0`
+- `GET /api/v1/vih/posts/?q=auth&limit=20&offset=0`
+- `GET /api/v1/vih/rag/search/?q=authentication%20bypass&limit=5`
+- `GET /api/v1/vih/agent-context/?engagement=<id>&target=<id>&q=<query>` (active, explicitly in-scope target required)
+- `GET /api/v1/vih/methodology-proposals/?status=pending`
+- `POST /api/v1/vih/methodology-proposals/`
+- `POST /api/v1/vih/methodology-proposals/<id>/review/` (workspace admin only)
+- `GET /api/v1/vih/methodology-proposals/<id>/export/` (accepted proposals only)
+
+Agent usage is packaged as a portable Hermes skill and a standard-library client
+in `integrations/hermes/skills/vih-threat-intel/` and
+`integrations/agent-tools/vih_client.py`. Every proposal snapshots server-verified
+VIH citations and remains pending until a workspace admin reviews it. Accepted
+changes also enter the workspace Knowledge RAG as versioned notes, so future
+agent contexts can retrieve them. They export as Markdown for a human to merge
+into maintained methodology files.
+Configure the client with a dedicated non-staff, non-superuser account that has
+only the `editor` role in its workspace; keep human admin credentials out of the
+agent. Rotating JWTs are cached with owner-only permissions under
+`~/.cache/taprepo/` when username/password credentials are used.
+See [the integration contract](docs/architecture/VIH_DASHBOARD_INTEGRATION.md)
+for setup details and the read-only data boundary.
+
+### Workspaces, engagements, and activity
+
+| Method | Path | Purpose |
+|---|---|---|
+| GET / POST | `/api/v1/workspaces/` | List your workspaces or create one |
+| GET / POST / PATCH | `/api/v1/engagements/` | Manage authorized assessments and methodology state |
+| GET / POST | `/api/v1/engagement-events/` | Read or append the assessment activity timeline |
+| GET / POST / PATCH | `/api/v1/engagement-targets/` | Link existing targets and record scope status |
+| GET / POST / PATCH | `/api/v1/findings/` | Store engagement-scoped finding occurrences |
+| GET / POST | `/api/v1/artifacts/` | Attach private files to an engagement, target, finding, or document |
+| GET / POST / PATCH | `/api/v1/targets/` | Manage the reusable target and asset inventory |
+| GET / POST | `/api/v1/parameters/` | Query or save attack parameters |
+| GET / POST / PATCH / DELETE | `/api/v1/knowledge/documents/` | Manage revisioned scope notes, reports, and other text |
+| GET | `/api/v1/knowledge/search/?q=...` | Search workspace or engagement/target-specific documents |
+
+Select a workspace with `X-TAPRepo-Workspace: <id>` when a user belongs to
+more than one. API lists are capped at 100 records per page (`limit`/`offset`).
+A target link starts as `pending_review`; mark it `in_scope` and record
+authorization and rules of engagement before activating the engagement.
+Set its methodology key/version and active phase as well. Findings can only be
+attached to a target marked in scope.
+
+Evidence uploads are limited to 50 MiB and stored under
+`TAPREPO_ARTIFACT_ROOT` with private permissions; files are downloaded through
+the authenticated API, never through public media URLs. `taprepo backup`
+creates a SQLite backup plus a `.artifacts.zip` sidecar and manifest. Keep all
+three together. JSONL schema v1 refuses workspaces with engagement-scoped data
+because it cannot yet preserve that structure.
 
 ### Targets
 

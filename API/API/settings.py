@@ -39,6 +39,7 @@ INSTALLED_APPS = [
     'Target',
     'Parameter',
     'Knowledge',
+    'Dashboard',
     'rest_framework',
     'rest_framework_simplejwt',
     'rest_framework_simplejwt.token_blacklist',
@@ -125,10 +126,22 @@ STATIC_ROOT = BASE_DIR / 'staticfiles'
 
 MEDIA_URL = '/media/'
 MEDIA_ROOT = BASE_DIR / 'media'
+TAPREPO_ARTIFACT_ROOT = Path(
+    config(
+        'TAPREPO_ARTIFACT_ROOT',
+        default=str(Path.home() / '.local' / 'share' / 'taprepo' / 'artifacts'),
+    )
+).expanduser()
+if not TAPREPO_ARTIFACT_ROOT.is_absolute():
+    raise ImproperlyConfigured('TAPREPO_ARTIFACT_ROOT must be an absolute path or use ~ for the home directory.')
+FILE_UPLOAD_PERMISSIONS = 0o600
+FILE_UPLOAD_DIRECTORY_PERMISSIONS = 0o700
+FILE_UPLOAD_MAX_MEMORY_SIZE = 2_500_000
 
 REST_FRAMEWORK = {
     'DEFAULT_AUTHENTICATION_CLASSES': (
         'rest_framework_simplejwt.authentication.JWTAuthentication',
+        'rest_framework.authentication.SessionAuthentication',
     ),
     'DEFAULT_PERMISSION_CLASSES': (
         'rest_framework.permissions.IsAuthenticated',
@@ -142,6 +155,10 @@ REST_FRAMEWORK = {
         'user': '1000/hour',
     },
 }
+
+LOGIN_URL = '/dashboard/login/'
+LOGIN_REDIRECT_URL = '/dashboard/'
+LOGOUT_REDIRECT_URL = '/dashboard/login/'
 
 SIMPLE_JWT = {
     "ACCESS_TOKEN_LIFETIME": timedelta(minutes=30),      

@@ -1,0 +1,109 @@
+{% extends "dashboard/base.html" %}
+{% block title %}{{ module.title }} | Pentest Workbench{% endblock %}
+{% block content %}
+  <div class="page-heading vih-heading">
+    <div>
+      <a class="back-link" href="{% url 'dashboard-home' %}"><span aria-hidden="true">→</span> خانهٔ عملیات</a>
+      <div class="eyebrow"><span class="eyebrow-line"></span> VIH / THREAT INTELLIGENCE</div>
+      <h1>{{ module.title }}</h1>
+      <p>فیدهای امنیتی و بازیابی دانش VIH را از همین پنل بخوان؛ اتصال به هر دو مخزن فقط‌خواندنی است.</p>
+    </div>
+    <span class="vih-connection-pill {% if vih_store_status.available %}is-online{% else %}is-offline{% endif %}">
+      <i></i>{% if vih_store_status.available %}اتصال آماده{% elif vih_store_status.configured %}نیازمند بررسی اتصال{% else %}اتصال تنظیم نشده{% endif %}
+    </span>
+  </div>
+
+  <section class="metric-grid vih-metrics" aria-label="خلاصهٔ VIH">
+    <div class="metric"><div class="metric-top"><span>توییت ذخیره‌شده</span><span class="metric-glyph">𝕏</span></div><strong>{{ vih_summary.feed.tweets|default:0 }}</strong><small>از دیتابیس فید VIH</small></div>
+    <div class="metric"><div class="metric-top"><span>مقالهٔ Medium</span><span class="metric-glyph">▤</span></div><strong>{{ vih_summary.feed.posts|default:0 }}</strong><small>از دیتابیس فید VIH</small></div>
+    <div class="metric"><div class="metric-top"><span>مقالهٔ نمایه‌شده</span><span class="metric-glyph">⌕</span></div><strong>{{ vih_summary.rag.articles|default:0 }}</strong><small>در مخزن جست‌وجوی محلی</small></div>
+    <div class="metric"><div class="metric-top"><span>قطعهٔ قابل استناد</span><span class="metric-glyph">◇</span></div><strong>{{ vih_summary.rag.chunks|default:0 }}</strong><small>در نمایهٔ FTS5</small></div>
+  </section>
+
+  <section class="section-block vih-workspace">
+    <nav class="vih-tabs" aria-label="بخش‌های هوش تهدید">
+      <a href="?view=posts" class="{% if vih_active_view == 'posts' %}is-active{% endif %}" {% if vih_active_view == 'posts' %}aria-current="page"{% endif %}>مقاله‌ها</a>
+      <a href="?view=tweets" class="{% if vih_active_view == 'tweets' %}is-active{% endif %}" {% if vih_active_view == 'tweets' %}aria-current="page"{% endif %}>توییت‌ها</a>
+      <a href="?view=rag" class="{% if vih_active_view == 'rag' %}is-active{% endif %}" {% if vih_active_view == 'rag' %}aria-current="page"{% endif %}>جست‌وجوی RAG</a>
+    </nav>
+
+    {% if vih_active_view == 'rag' or vih_store_status.available %}
+      <form class="search-form vih-search" method="get" role="search">
+        <input type="hidden" name="view" value="{{ vih_active_view }}">
+        <label class="sr-only" for="vih-search">جست‌وجو در VIH</label>
+        <span class="search-glyph" aria-hidden="true">⌕</span>
+        <input id="vih-search" type="search" name="q" value="{{ vih_query }}" placeholder="{% if vih_active_view == 'rag' %}جست‌وجوی شواهد در پایگاه دانش…{% elif vih_active_view == 'tweets' %}جست‌وجو در متن توییت‌ها…{% else %}جست‌وجو در عنوان و لینک مقاله‌ها…{% endif %}" autocomplete="off">
+        <button type="submit">جست‌وجو</button>
+      </form>
+    {% endif %}
+
+    {% if vih_query_error %}<div class="flash flash-warning vih-query-error">{{ vih_query_error }}</div>{% endif %}
+
+    {% if not vih_store_status.available %}
+      <div class="empty-state vih-empty">
+        <span class="empty-mark" aria-hidden="true">{% if vih_store_status.configured %}◌{% else %}⌁{% endif %}</span>
+        <h2>{% if vih_store_status.configured %}مخزن VIH در دسترس نیست{% else %}اتصال VIH آمادهٔ تنظیم است{% endif %}</h2>
+        <p>{% if vih_active_view == 'rag' %}مسیر فایل RAG محلی را در تنظیمات محیطی پنل مشخص کن.{% else %}مسیر دیتابیس SQLite فید VIH را در تنظیمات محیطی پنل مشخص کن.{% endif %}</p>
+        <div class="vih-env-list">
+          {% if vih_active_view == 'rag' %}<code>VIH_RAG_DB_PATH=/path/to/rag.sqlite3</code>{% else %}<code>VIH_DATABASE_URL=sqlite:////path/to/security_feed.db</code>{% endif %}
+          <small>فایل باید از قبل وجود داشته باشد؛ داشبورد آن را ایجاد یا تغییر نمی‌دهد.</small>
+        </div>
+      </div>
+    {% elif vih_active_view == 'rag' %}
+      {% if vih_query %}
+        {% if vih_results %}
+          <div class="vih-results-heading"><strong>{{ vih_result_count }}</strong><span>نتیجهٔ مستند برای «{{ vih_query }}»</span></div>
+          <div class="result-list vih-result-list">
+            {% for item in vih_results %}
+              <article class="result-row vih-result-row">
+                <span class="result-index">{{ forloop.counter|stringformat:"02d" }}</span>
+                <span class="result-main">
+                  <span class="result-eyebrow">{{ item.citation }} · {{ item.source }}</span>
+                  <strong>{{ item.title }}</strong>
+                  <small>{{ item.excerpt|truncatechars:420 }}</small>
+                  <span class="result-meta"><span>{{ item.published_at|default:"تاریخ نامشخص" }}</span><span>بازهٔ متن {{ item.char_start }}–{{ item.char_end }}</span></span>
+                </span>
+                {% if item.url %}<a class="result-arrow" href="{{ item.url }}" target="_blank" rel="noopener noreferrer" aria-label="بازکردن منبع">↖</a>{% else %}<span class="result-arrow is-disabled" aria-hidden="true">↗</span>{% endif %}
+              </article>
+            {% endfor %}
+          </div>
+        {% else %}
+          <div class="empty-state vih-empty"><span class="empty-mark">⌕</span><h2>نتیجه‌ای پیدا نشد</h2><p>عبارت دیگری جست‌وجو کن؛ هر نتیجه همراه شناسهٔ citation برگردانده می‌شود.</p></div>
+        {% endif %}
+      {% else %}
+        <div class="empty-state vih-empty"><span class="empty-mark">⌕</span><h2>دانش VIH را جست‌وجو کن</h2><p>نتیجه‌ها از مخزن محلی FTS5 می‌آیند و متن دقیق، منبع و citation دارند.</p></div>
+      {% endif %}
+    {% elif vih_results %}
+      <div class="vih-results-heading"><strong>{{ vih_result_count }}</strong><span>مورد در این بخش</span></div>
+      <div class="result-list vih-result-list">
+        {% for item in vih_results %}
+          <article class="result-row vih-result-row">
+            <span class="result-index">{{ forloop.counter0|add:vih_page_obj.start_index|stringformat:"02d" }}</span>
+            <span class="result-main">
+              <span class="result-eyebrow">{% if vih_active_view == 'tweets' %}TWEET / {{ item.id }}{% else %}MEDIUM / ARTICLE{% endif %}</span>
+              <strong>{% if vih_active_view == 'tweets' %}{{ item.text|truncatechars:240 }}{% else %}{{ item.title|default:"مقالهٔ بدون عنوان" }}{% endif %}</strong>
+              {% if vih_active_view == 'posts' %}<small class="mono">{{ item.url }}</small>{% endif %}
+            </span>
+            {% if item.url %}<a class="result-arrow" href="{{ item.url }}" target="_blank" rel="noopener noreferrer" aria-label="بازکردن منبع">↖</a>{% else %}<span class="result-arrow is-disabled" aria-hidden="true">↗</span>{% endif %}
+          </article>
+        {% endfor %}
+      </div>
+      {% if vih_page_obj.has_other_pages %}
+        <nav class="pagination" aria-label="صفحه‌بندی VIH">
+          {% if vih_page_obj.has_previous %}<a href="?view={{ vih_active_view }}&q={{ vih_query|urlencode }}&page={{ vih_page_obj.previous_page_number }}">صفحهٔ قبل →</a>{% else %}<span></span>{% endif %}
+          <span>صفحهٔ {{ vih_page_obj.number }} از {{ vih_page_obj.paginator.num_pages }}</span>
+          {% if vih_page_obj.has_next %}<a href="?view={{ vih_active_view }}&q={{ vih_query|urlencode }}&page={{ vih_page_obj.next_page_number }}">← صفحهٔ بعد</a>{% else %}<span></span>{% endif %}
+        </nav>
+      {% endif %}
+    {% else %}
+      <div class="empty-state vih-empty"><span class="empty-mark">◇</span><h2>{% if vih_query %}موردی پیدا نشد{% else %}این فید هنوز خالی است{% endif %}</h2><p>{% if vih_query %}عبارت دیگری را جست‌وجو کن.{% else %}پس از ذخیرهٔ داده در VIH، این بخش به‌صورت خودکار آن را نشان می‌دهد.{% endif %}</p></div>
+    {% endif %}
+  </section>
+
+  <aside class="vih-api-note" aria-label="API عامل‌ها">
+    <span class="vih-api-mark">API</span>
+    <div><strong>رابط عامل‌ها</strong><small>GET /api/v1/vih/agent-context/ · GET/POST /methodology-proposals/</small></div>
+    <span class="vih-api-auth">JWT · workspace-scoped</span>
+    <a class="button button-quiet" href="{% url 'dashboard-module' module='methodology' %}">بازبینی پیشنهادها</a>
+  </aside>
+{% endblock %}

@@ -1,0 +1,82 @@
+{% load static %}
+<!doctype html>
+<html lang="fa" dir="rtl">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1">
+  <meta name="theme-color" content="#090a0d">
+  <title>{% block title %}Pentest Workbench | مرکز عملیات{% endblock %}</title>
+  <link rel="stylesheet" href="{% static 'dashboard/app.css' %}?v=5">
+</head>
+<body>
+  <div class="app-shell">
+    <aside class="sidebar" aria-label="ناوبری اصلی">
+      <a class="brand" href="{% url 'dashboard-home' %}" aria-label="Pentest Workbench، صفحهٔ اصلی">
+        <span class="brand-symbol" aria-hidden="true"><span></span></span>
+        <span class="brand-name">Workbench<small>PENTEST SECURITY</small></span>
+      </a>
+
+      <div class="workspace-label">فضای کاری فعال</div>
+      <a class="workspace-switch" href="{% url 'dashboard-workspaces' %}" title="انتخاب فضای کاری">
+        <span class="workspace-emblem" aria-hidden="true">W</span>
+        <span class="workspace-copy"><strong>{{ workspace.name }}</strong><small>دسترسی {{ membership.get_role_display }}</small></span>
+        <span class="workspace-chevron" aria-hidden="true">⌄</span>
+      </a>
+
+      <nav class="sidebar-nav" aria-label="بخش‌های داشبورد">
+        <div class="nav-caption">نمای کلی</div>
+        <a class="nav-item {% if active_module == 'home' %}is-active{% endif %}" href="{% url 'dashboard-home' %}" {% if active_module == 'home' %}aria-current="page"{% endif %}>
+          <span class="nav-icon" aria-hidden="true">◫</span><span>خانهٔ عملیات</span>
+        </a>
+        <div class="nav-caption nav-caption-modules">ماژول‌ها</div>
+        {% for module in modules %}
+          <a class="nav-item {% if active_module == module.key %}is-active{% endif %}" href="{{ module.url }}" {% if active_module == module.key %}aria-current="page"{% endif %}>
+          <span class="nav-icon" aria-hidden="true">{% if module.key == 'engagements' %}◉{% elif module.key == 'targets' %}⌖{% elif module.key == 'findings' %}◇{% elif module.key == 'parameters' %}⌗{% elif module.key == 'artifacts' %}▣{% elif module.key == 'knowledge' %}▤{% elif module.key == 'vih' %}◈{% elif module.key == 'methodology' %}↻{% else %}⌁{% endif %}</span>
+            <span>{{ module.title }}</span>
+            <span class="nav-count">{{ module.count }}</span>
+          </a>
+        {% endfor %}
+      </nav>
+
+      <div class="sidebar-bottom">
+        <div class="system-status"><span class="status-led"></span><span>محیط محلی آماده است</span></div>
+        <div class="user-card">
+          <span class="user-avatar" aria-hidden="true">{{ request.user.get_username|slice:":1"|upper }}</span>
+          <span class="user-copy"><strong>{{ request.user.get_username }}</strong><small>اپراتور فضای کاری</small></span>
+          <form method="post" action="{% url 'dashboard-logout' %}" class="logout-form">
+            {% csrf_token %}
+            <button type="submit" class="logout-button" aria-label="خروج از حساب" title="خروج">↗</button>
+          </form>
+        </div>
+      </div>
+    </aside>
+
+    <div class="main-wrap">
+      <header class="topbar">
+        <div class="topbar-location">
+          <span class="topbar-pulse" aria-hidden="true"></span>
+          <span>Workbench</span><span class="slash">/</span>
+          <strong>{{ page_title|default:"خانهٔ عملیات" }}</strong>
+        </div>
+        <div class="topbar-tools">
+          <span class="topbar-label">فضای کاری خصوصی</span>
+          <span class="topbar-separator"></span>
+          <span class="topbar-user">{{ request.user.get_username }}</span>
+        </div>
+      </header>
+
+      <main class="content" id="main-content">
+        {% if messages %}
+          <div class="flash-stack" aria-live="polite">
+            {% for message in messages %}
+              <div class="flash flash-{{ message.tags|default:'info' }}">{{ message }}</div>
+            {% endfor %}
+          </div>
+        {% endif %}
+        {% block content %}{% endblock %}
+      </main>
+      <footer class="app-footer"><span>Pentest Workbench / Security workspace</span><span>داده‌های هر ماژول در منبع خودش نگهداری می‌شوند</span></footer>
+    </div>
+  </div>
+</body>
+</html>

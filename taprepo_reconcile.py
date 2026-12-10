@@ -22,9 +22,9 @@ from urllib.parse import quote
 from taprepo_filesystem import secure_output_path
 
 LATEST_MIGRATIONS = {
-    "Workspace": "0001_initial",
-    "Knowledge": "0001_initial",
-    "Target": "0007_alter_site_address_alter_target_address_and_more",
+    "Workspace": "0002_engagement_engagementevent_and_more",
+    "Knowledge": "0002_document_engagement_document_finding_document_target_and_more",
+    "Target": "0010_vulnerability_finding_confidence_range",
     "Parameter": "0007_site_workspace_alter_site_address_and_more",
 }
 CORE_TABLES = {
@@ -38,7 +38,13 @@ V2_TABLES = CORE_TABLES | {
     "workspace_workspace",
     "workspace_workspacemembership",
 }
-POST_REQUIRED_TABLES = V2_TABLES | {"target_findingtype"}
+POST_REQUIRED_TABLES = V2_TABLES | {
+    "target_findingtype",
+    "workspace_engagement",
+    "workspace_engagementevent",
+    "target_engagementtarget",
+    "target_evidenceartifact",
+}
 ENTITY_PROJECTIONS = {
     "target_target": ("id", "address", "name", "behind_cdn"),
     "target_site": ("id", "address", "name", "behind_cdn"),

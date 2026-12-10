@@ -273,8 +273,41 @@ def export_jsonl(workspace, output_path: Path) -> dict:
     _workspace_is_usable(workspace)
     from Knowledge.models import DocumentRevision
     from Parameter.models import Parameter
+    from django.db.models import Q
+    from Target.models import EngagementTarget, EvidenceArtifact, Vulnerability
     from Target.models import Site as TargetSite
     from Target.models import Target
+    from Workspace.models import Engagement
+
+    has_scoped_documents = DocumentRevision.objects.filter(
+        document__workspace=workspace,
+        number=F("document__current_revision"),
+    ).filter(
+        Q(document__engagement__isnull=False)
+        | Q(document__target__isnull=False)
+        | Q(document__finding__isnull=False)
+    ).exists()
+    has_extended_findings = Vulnerability.objects.filter(
+        target__workspace=workspace
+    ).filter(
+        Q(engagement__isnull=False)
+        | Q(primary_target__isnull=False)
+        | ~Q(status=Vulnerability.Status.NEW)
+        | ~Q(severity="")
+        | Q(confidence__isnull=False)
+        | ~Q(remediation="")
+    ).exists()
+    if (
+        Engagement.objects.filter(workspace=workspace).exists()
+        or EngagementTarget.objects.filter(engagement__workspace=workspace).exists()
+        or EvidenceArtifact.objects.filter(workspace=workspace).exists()
+        or has_scoped_documents
+        or has_extended_findings
+    ):
+        raise ImportExportError(
+            "JSONL schema v1 cannot preserve engagements, scope links, evidence files, or engagement-scoped findings. "
+            "Use `taprepo backup` for a complete local database and artifact backup."
+        )
 
     def rows():
         targets = Target.objects.filter(workspace=workspace).order_by("pk")

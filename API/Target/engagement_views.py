@@ -1,0 +1,185 @@
+from django.http import FileResponse
+from django.db import transaction
+from rest_framework import mixins, viewsets
+from rest_framework.decorators import action
+from rest_framework.exceptions import ValidationError
+from rest_framework.parsers import FormParser, MultiPartParser
+from rest_framework.permissions import IsAuthenticated
+
+from Workspace.permissions import WorkspaceRolePermission
+from Workspace.models import EngagementEvent
+from Workspace.pagination import WorkspacePagination
+from Workspace.services import resolve_membership
+
+from .models import EngagementTarget, EvidenceArtifact, Vulnerability
+from .serializers import (
+    EngagementTargetSerializer,
+    EvidenceArtifactSerializer,
+    FindingSerializer,
+)
+
+
+class WorkspaceScopedMixin:
+    permission_classes = [IsAuthenticated, WorkspaceRolePermission]
+
+    def get_workspace_membership(self):
+        if not hasattr(self, "_workspace_membership"):
+            self._workspace_membership = resolve_membership(self.request)
+        return self._workspace_membership
+
+    def get_workspace(self):
+        return self.get_workspace_membership().workspace
+
+    def get_serializer_context(self):
+        context = super().get_serializer_context()
+        if self.request is None:
+            return context
+        context["workspace"] = self.get_workspace()
+        return context
+
+
+class EngagementTargetViewSet(
+    mixins.ListModelMixin,
+    mixins.RetrieveModelMixin,
+    mixins.CreateModelMixin,
+    mixins.UpdateModelMixin,
+    WorkspaceScopedMixin,
+    viewsets.GenericViewSet,
+):
+    serializer_class = EngagementTargetSerializer
+    pagination_class = WorkspacePagination
+
+    def get_queryset(self):
+        queryset = EngagementTarget.objects.filter(
+            engagement__workspace=self.get_workspace()
+        ).select_related("engagement", "target")
+        engagement_id = self.request.query_params.get("engagement")
+        target_id = self.request.query_params.get("target")
+        if engagement_id:
+            queryset = queryset.filter(engagement_id=engagement_id)
+        if target_id:
+            queryset = queryset.filter(target_id=target_id)
+        return queryset
+
+    @transaction.atomic
+    def perform_create(self, serializer):
+        link = serializer.save()
+        EngagementEvent.objects.create(
+            engagement=link.engagement,
+            kind=EngagementEvent.Kind.SCOPE,
+            summary=f"Target {link.target.address or link.target_id} linked with scope status {link.scope_status}.",
+            created_by=self.request.user,
+        )
+
+    @transaction.atomic
+    def perform_update(self, serializer):
+        old_status = serializer.instance.scope_status
+        link = serializer.save()
+        if old_status != link.scope_status:
+            EngagementEvent.objects.create(
+                engagement=link.engagement,
+                kind=EngagementEvent.Kind.SCOPE,
+                summary=f"Target {link.target.address or link.target_id} scope changed to {link.scope_status}.",
+                created_by=self.request.user,
+            )
+
+
+class FindingViewSet(
+    mixins.ListModelMixin,
+    mixins.RetrieveModelMixin,
+    mixins.CreateModelMixin,
+    mixins.UpdateModelMixin,
+    WorkspaceScopedMixin,
+    viewsets.GenericViewSet,
+):
+    serializer_class = FindingSerializer
+    pagination_class = WorkspacePagination
+
+    def get_queryset(self):
+        queryset = Vulnerability.objects.filter(
+            engagement__workspace=self.get_workspace(),
+            primary_target__workspace=self.get_workspace(),
+        ).select_related("engagement", "primary_target", "finding_type")
+        for field in ("engagement", "primary_target", "status", "severity"):
+            value = self.request.query_params.get(field)
+            if value:
+                queryset = queryset.filter(**{f"{field}_id" if field in {"engagement", "primary_target"} else field: value})
+        return queryset
+
+    @transaction.atomic
+    def perform_create(self, serializer):
+        finding = serializer.save()
+        EngagementEvent.objects.create(
+            engagement=finding.engagement,
+            kind=EngagementEvent.Kind.AGENT_ACTION,
+            summary=f"Finding created: {finding.name or 'untitled'}.",
+            details={"finding_id": finding.pk, "target_id": finding.primary_target_id},
+            created_by=self.request.user,
+        )
+
+    @transaction.atomic
+    def perform_update(self, serializer):
+        old_status = serializer.instance.status
+        finding = serializer.save()
+        if old_status != finding.status:
+            EngagementEvent.objects.create(
+                engagement=finding.engagement,
+                kind=EngagementEvent.Kind.AGENT_ACTION,
+                summary=f"Finding {finding.pk} status changed to {finding.status}.",
+                details={"finding_id": finding.pk, "status": finding.status},
+                created_by=self.request.user,
+            )
+
+
+class EvidenceArtifactViewSet(
+    mixins.ListModelMixin,
+    mixins.RetrieveModelMixin,
+    mixins.CreateModelMixin,
+    WorkspaceScopedMixin,
+    viewsets.GenericViewSet,
+):
+    serializer_class = EvidenceArtifactSerializer
+    pagination_class = WorkspacePagination
+    parser_classes = (MultiPartParser, FormParser)
+
+    def get_queryset(self):
+        queryset = EvidenceArtifact.objects.filter(workspace=self.get_workspace()).select_related(
+            "engagement", "target", "finding", "document"
+        )
+        for field in ("engagement", "target", "finding", "document"):
+            value = self.request.query_params.get(field)
+            if value:
+                queryset = queryset.filter(**{f"{field}_id": value})
+        return queryset
+
+    def perform_create(self, serializer):
+        artifact = None
+        try:
+            with transaction.atomic():
+                artifact = serializer.save(workspace=self.get_workspace(), created_by=self.request.user)
+                if artifact.engagement_id:
+                    EngagementEvent.objects.create(
+                        engagement=artifact.engagement,
+                        kind=EngagementEvent.Kind.AGENT_ACTION,
+                        summary=f"Artifact attached: {artifact.title}.",
+                        details={"artifact_id": artifact.pk, "kind": artifact.kind},
+                        created_by=self.request.user,
+                    )
+        except Exception:
+            if artifact is not None and artifact.file.name:
+                artifact.file.storage.delete(artifact.file.name)
+            raise
+
+    @action(detail=True, methods=("get",), url_path="download")
+    def download(self, request, pk=None):
+        artifact = self.get_object()
+        try:
+            file_handle = artifact.file.open("rb")
+        except (FileNotFoundError, OSError, ValueError) as exc:
+            raise ValidationError({"file": "The private artifact is unavailable on this installation."}) from exc
+        return FileResponse(
+            file_handle,
+            as_attachment=True,
+            filename=artifact.original_filename,
+            content_type=artifact.content_type or "application/octet-stream",
+        )

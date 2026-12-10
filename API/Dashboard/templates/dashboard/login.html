@@ -1,0 +1,43 @@
+{% load static %}
+<!doctype html>
+<html lang="fa" dir="rtl">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1">
+  <meta name="theme-color" content="#090a0d">
+  <title>ورود | Pentest Workbench</title>
+  <link rel="stylesheet" href="{% static 'dashboard/app.css' %}?v=5">
+</head>
+<body class="auth-body">
+  <main class="auth-shell">
+    <section class="auth-brand" aria-label="معرفی Pentest Workbench">
+      <a class="brand auth-logo" href="{% url 'dashboard-home' %}"><span class="brand-symbol" aria-hidden="true"><span></span></span><span class="brand-name">Workbench<small>PENTEST SECURITY</small></span></a>
+      <div class="auth-copy">
+        <div class="eyebrow"><span class="eyebrow-line"></span> RESEARCH OPERATIONS</div>
+        <h1>دانش امنیتی،<br><span>در کنترل تو.</span></h1>
+        <p>ارزیابی، دارایی، یافته و شواهد را در یک فضای کاری منسجم دنبال کن.</p>
+      </div>
+      <div class="auth-art" aria-hidden="true"><div class="auth-ring auth-ring-one"></div><div class="auth-ring auth-ring-two"></div><div class="auth-ring auth-ring-three"></div><div class="auth-ring-core">PW</div><span class="auth-art-label">PENTEST WORKBENCH / LOCAL INTELLIGENCE</span></div>
+      <div class="auth-brand-footer"><span class="status-led"></span> فضای کاری محلی و خصوصی</div>
+    </section>
+    <section class="auth-panel" aria-labelledby="login-title">
+      <div class="auth-panel-inner">
+        <span class="auth-step">01 / ACCESS</span>
+        <h2 id="login-title">خوش آمدی</h2>
+        <p class="auth-panel-desc">برای ورود به مرکز عملیات، اطلاعات حسابت را وارد کن.</p>
+        {% if form.errors %}<div class="form-alert" role="alert">نام کاربری یا گذرواژه درست نیست. دوباره تلاش کن.</div>{% endif %}
+        <form method="post" class="auth-form">
+          {% csrf_token %}
+          <label for="id_username">نام کاربری</label>
+          {{ form.username }}
+          <label for="id_password">گذرواژه</label>
+          {{ form.password }}
+          <input type="hidden" name="next" value="{{ next }}">
+          <button type="submit" class="button button-primary auth-submit">ورود به داشبورد <span aria-hidden="true">←</span></button>
+        </form>
+        <div class="auth-panel-bottom"><span class="status-led"></span> نشست امن در مرورگر شما</div>
+      </div>
+    </section>
+  </main>
+</body>
+</html>

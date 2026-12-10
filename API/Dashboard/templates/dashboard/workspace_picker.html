@@ -1,0 +1,33 @@
+{% load static %}
+<!doctype html>
+<html lang="fa" dir="rtl">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1">
+  <meta name="theme-color" content="#090a0d">
+  <title>انتخاب فضای کاری | Pentest Workbench</title>
+  <link rel="stylesheet" href="{% static 'dashboard/app.css' %}?v=5">
+</head>
+<body class="picker-body">
+  <main class="picker-shell">
+    <a class="brand" href="{% url 'dashboard-home' %}"><span class="brand-symbol" aria-hidden="true"><span></span></span><span class="brand-name">Workbench<small>PENTEST SECURITY</small></span></a>
+    <div class="picker-head">
+      <div class="eyebrow"><span class="eyebrow-line"></span> SELECT WORKSPACE</div>
+      <h1>کدام فضای کاری را باز می‌کنی؟</h1>
+      <p>اطلاعات هر فضا از بقیه جدا می‌ماند. برای ادامه یکی را انتخاب کن.</p>
+    </div>
+    <div class="picker-grid">
+      {% for membership in memberships %}
+        <a class="picker-card" href="{% url 'dashboard-home' %}?workspace={{ membership.workspace_id }}">
+          <span class="picker-icon" aria-hidden="true">W</span>
+          <span class="picker-card-copy"><strong>{{ membership.workspace.name }}</strong><small>دسترسی {{ membership.get_role_display }}</small></span>
+          <span class="picker-arrow" aria-hidden="true">↖</span>
+        </a>
+      {% empty %}
+        <div class="empty-state"><span class="empty-mark">◇</span><h2>فضای کاری پیدا نشد</h2><p>برای ادامه، یک فضای کاری ایجاد کن.</p></div>
+      {% endfor %}
+    </div>
+    <div class="picker-foot">Pentest Workbench / private research workspace</div>
+  </main>
+</body>
+</html>

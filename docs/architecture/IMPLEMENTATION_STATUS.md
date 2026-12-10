@@ -1,6 +1,6 @@
 # TAPRepo v2 implementation status
 
-Last verified: 2026-12-09
+Last updated: 2026-12-10
 Baseline commit: `7d3e1eded2b56a149eb372251fd95012e5444016`
 Working branch: `refactor/v2-core-architecture`
 Working tree: implementation changes are uncommitted. No push, publish, or commit was performed.
@@ -10,13 +10,22 @@ Working tree: implementation changes are uncommitted. No push, publish, or commi
 | Milestone | Status | Evidence / limits |
 |---|---|---|
 | M0 — Baseline | Partial, baseline documented | Original-app performance was not measurable because the original application did not start. Synthetic initial-v2 and post-optimization measurements are recorded in `BASELINE.md`; environment drift and unsupported targets are explicit. |
-| M1 — Core integrity | Implemented and tested for current model/API scope | Shared Target/Parameter services, serializer validation, explicit relationship modes, workspace authorization/isolation, independent finding occurrences, and regression coverage. Full Django suite passes. No general production legacy-data reconciliation report exists. |
-| M2 — Data evolution and local CLI | Implemented for fresh installs; legacy migration path documented, not run on original DB | Workspace/quarantine migrations, local CLI, private initialization, doctor, backup/restore, legacy HTTP wrappers, `pyproject.toml`, and executable entry point. Fresh wheel install was tested without `requests`. Real upgrade of the original database remains deliberately unperformed. |
-| M3 — Knowledge and lexical retrieval | P0 text/Markdown lifecycle and JSONL transfer implemented and tested | Revisioned scoped documents, FTS5 with bounded fallback, citations, rebuild, deletion, streaming bounded JSONL import/export, atomic import, and verified backup/restore. No PDF parsing, chunk-level citations, persisted jobs, or 100k-record benchmark. |
+| M1 — Core integrity | Implemented for the existing API; engagement additions not regression-tested in this change | Shared Target/Parameter services, workspace authorization/isolation, reusable asset registry, explicit engagement scope links, and in-scope finding validation. Prior suite results below predate this change. |
+| M2 — Data evolution and local CLI | Current migrations implemented for fresh installs; scratch migration applied; original DB untouched | Engagement and artifact migrations, private artifact storage, paired database/artifact backup code, and updated schema recognition. A production database upgrade remains deliberately unperformed. |
+| M3 — Knowledge and lexical retrieval | Revisioned knowledge API and context filters implemented; current changes not regression-tested | Documents can link to engagements/targets/findings, and retrieval defaults to general workspace notes unless the caller supplies context. JSONL v1 refuses extended engagement data. No PDF parsing, chunk-level citations, persisted jobs, or 100k-record benchmark. |
 | M4 — Optional semantic/hybrid | Deferred; unavailable, not scaffolded as a working feature | `onnxruntime`, `sqlite-vec`, and `llama-cpp-python` are absent. `semantic`/`hybrid` requests clearly fall back to lexical with `semantic_provider_disabled`. No model weights were downloaded and no real semantic/vector integration was claimed. |
 | M5 — Optional generation | Deferred; unavailable | No generator provider or local model was installed/exercised. There is no `ask` command or generated-answer claim. |
-| M6 — Interfaces and release | Partial | Existing authenticated DRF routes and wrappers remain; package build/base install and English/Persian CLI/migration documentation are verified. No `/api/v2/` routes, web UI, PDF extra, CI release workflow, or published package. |
+| M6 — Interfaces and release | Partial | Added versioned REST APIs, OpenAPI schema route, JWT agent access, and a session-based server-rendered dashboard with internal module pages and browser forms. Current package build/release has not been rerun. No PDF extra, CI release workflow, or published package. |
 | M7 — Future enhancements | Not started | No MCP, remote model provider, PostgreSQL, OCR, graph retrieval, or advanced reranking. |
+
+## Current architecture expansion — 2026-12-10
+
+- Added `Engagement` under `Workspace`, explicit `EngagementTarget` scope decisions, methodology/version/phase/state fields, and append-only `EngagementEvent` records.
+- Added versioned APIs for workspaces, engagements, events, scope links, findings, private artifacts, and revisioned knowledge documents/search. The legacy `/targets/`, `/parameters/`, and token paths remain.
+- Added authorization gates: an engagement cannot be activated without an authorization reference, rules of engagement, and at least one linked target marked `in_scope`; the findings API enforces the same scope link.
+- Added a server-rendered dashboard with workspace selection, internal module lists and details, and browser forms. The API remains available separately for agents.
+- Artifacts are stored outside the repository with random names and private modes. SQLite backup code now emits a paired `.artifacts.zip` and manifest; restore checks saved hashes and sizes. These backup changes have not been integration-tested in this update.
+- Ran `manage.py check` and `makemigrations --check --dry-run` successfully. Applied all migrations to `/tmp/taprepo-architecture-migrate.sqlite3` only. No test suite was added or run; the original `API/db.sqlite3` was not opened or migrated.
 
 ## Implemented areas
 
@@ -84,7 +93,7 @@ The original `API/db.sqlite3` was not migrated or used by tests. Work ran agains
 3. Current retrieval is lexical. Semantic/vector retrieval and model generation remain unavailable because no compatible local provider plus model artifact has been installed and evaluated; requests for unavailable modes must continue to degrade explicitly.
 4. 100k records via multiple valid bounded imports, exact structured-query service latency, constrained-memory/CPU runs, and process-tree RSS sampling remain unverified. One 10k FTS service-search sample measured 30 calls, four SQL statements per call, and 29.3 ms p95; this is synthetic and not a service-wide guarantee. The SQL-budget regression also caps 10-document JSONL imports at 75 statements. Latest 10k import measured 28.044 s, still above the 20 s investigation goal; earlier repeats were 27.071 s and 32.232 s, and these unpaired single runs do not establish a trend. The latest CLI help p95 and child RSS also exceed their targets. See `PERFORMANCE.md`.
 5. The installed base CLI and reconciliation entry point were verified without optional `requests`; legacy HTTP wrapper help was tested from the source checkout, not as installed standalone scripts.
-6. No GUI, API v2, PDF parser, persisted job queue, encrypted database, or automated backup policy is provided.
+6. The current dashboard is server-rendered and does not run methodology steps or agent jobs. No PDF parser, persisted job queue, encrypted database, or scheduled backup policy is provided. Artifact backup/restore still needs a dedicated integration verification before being relied on operationally.
 7. Type checking remains incomplete: the `mypy` launcher currently fails because its installed entrypoint imports a missing `mypy` module; no production/static type-check release gate is configured.
 8. SQLite input hardening pins paths with `O_NOFOLLOW` where available and opens through `/proc/self/fd`; it fails closed when descriptor paths are unavailable. This implementation is verified on Linux only; Windows, macOS, and other non-procfs platforms remain unverified.
 

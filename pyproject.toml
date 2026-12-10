@@ -12,13 +12,18 @@ dependencies = [
   "Django==6.0.11",
   "djangorestframework==3.18.3",
   "djangorestframework-simplejwt==5.5.1",
+  "inflection==0.5.1",
   "PyJWT==2.15.1",
+  "PyYAML==6.0.3",
   "python-decouple==3.8",
+  "SQLAlchemy==2.0.59",
   "shared-rag-core @ git+https://github.com/RezaChabok/shared-rag-core.git@v0.1.0",
+  "uritemplate==4.2.0",
 ]
 
 [project.optional-dependencies]
 legacy-http = ["requests==2.34.2"]
+vih-postgres = ["psycopg2-binary==2.9.13"]
 
 [project.scripts]
 taprepo = "taprepo_cli:main"
@@ -28,6 +33,7 @@ taprepo-reconcile = "taprepo_reconcile:main"
 py-modules = ["taprepo_cli", "taprepo_backup", "taprepo_jsonl", "taprepo_reconcile", "taprepo_filesystem"]
 packages = [
   "API",
+  "Dashboard",
   "Knowledge",
   "Knowledge.migrations",
   "Parameter",
@@ -36,11 +42,17 @@ packages = [
   "Target.migrations",
   "Workspace",
   "Workspace.migrations",
+  "VihIntegration",
 ]
 
 [tool.setuptools.package-dir]
 API = "API/API"
+Dashboard = "API/Dashboard"
 Knowledge = "API/Knowledge"
 Parameter = "API/Parameter"
 Target = "API/Target"
 Workspace = "API/Workspace"
+VihIntegration = "API/VihIntegration"
+
+[tool.setuptools.package-data]
+Dashboard = ["templates/dashboard/*.html", "static/dashboard/*.css"]

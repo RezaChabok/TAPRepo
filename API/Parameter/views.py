@@ -5,9 +5,10 @@ from rest_framework.permissions import IsAuthenticated
 from rest_framework.response import Response
 
 from .models import Parameter, Site
-from .serializers import ParameterSerializer, ParameterWriteSerializer
+from .serializers import ParameterSerializer, ParameterV1Serializer, ParameterWriteSerializer
 from .services import store_parameters
 from Workspace.permissions import WorkspaceRolePermission
+from Workspace.pagination import WorkspacePagination
 from Workspace.services import resolve_membership
 
 
@@ -15,6 +16,25 @@ class ParameterViewSet(viewsets.ModelViewSet):
     queryset = Parameter.objects.order_by("name")
     serializer_class = ParameterSerializer
     permission_classes = [IsAuthenticated, WorkspaceRolePermission]
+    pagination_class = WorkspacePagination
+
+    def is_api_request(self):
+        request = getattr(self, "request", None)
+        return request is None or request.path.startswith("/api/v1/")
+
+    def paginate_queryset(self, queryset):
+        if self.is_api_request():
+            return super().paginate_queryset(queryset)
+        return None
+
+    def get_serializer_class(self):
+        if self.is_api_request():
+            if self.action in {"create", "update", "partial_update"}:
+                return ParameterWriteSerializer if self.action == "create" else ParameterV1Serializer
+            return ParameterV1Serializer
+        if self.action in {"create", "update", "partial_update"}:
+            return ParameterWriteSerializer
+        return ParameterSerializer
 
     def get_workspace_membership(self):
         if not hasattr(self, "_workspace_membership"):
@@ -55,6 +75,13 @@ class ParameterViewSet(viewsets.ModelViewSet):
                 raise ValidationError({"top": "Must be between 0 and 10000."})
             queryset = queryset.order_by("-site_count", "name")[:top]
 
+        if self.is_api_request():
+            if top is None:
+                page = self.paginate_queryset(queryset)
+                if page is not None:
+                    records = self.get_serializer(page, many=True).data
+                    return self.get_paginated_response(records)
+            return Response(self.get_serializer(queryset, many=True).data)
         names = queryset.values_list("name", flat=True)
         return Response(names)
 
@@ -69,6 +96,13 @@ class ParameterViewSet(viewsets.ModelViewSet):
             site_address=values.get("site"),
             type_name=values.get("type"),
         )
+        if request.path.startswith("/api/v1/"):
+            data = ParameterV1Serializer(
+                records if "params" in request.data else records[0],
+                many="params" in request.data,
+                context=self.get_serializer_context(),
+            ).data
+            return Response(data, status=status.HTTP_201_CREATED)
         if "params" in request.data:
             return Response({"done": "done"}, status=status.HTTP_200_OK)
-        return Response(self.get_serializer(records[0]).data, status=status.HTTP_200_OK)
+        return Response(ParameterSerializer(records[0], context=self.get_serializer_context()).data, status=status.HTTP_200_OK)

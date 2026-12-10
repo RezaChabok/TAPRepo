@@ -1,0 +1,51 @@
+{% extends "dashboard/base.html" %}
+{% block title %}{{ module.title }} | Pentest Workbench{% endblock %}
+{% block content %}
+  <div class="page-heading">
+    <div>
+      <a class="back-link" href="{% url 'dashboard-home' %}"><span aria-hidden="true">→</span> خانهٔ عملیات</a>
+      <div class="eyebrow"><span class="eyebrow-line"></span> {{ module.key|upper }} / WORKSPACE</div>
+      <h1>{{ module.title }}</h1>
+      <p>{{ module.description }}</p>
+    </div>
+    {% if create_url %}<a class="button button-primary page-action" href="{{ create_url }}">ثبت مورد جدید <span aria-hidden="true">＋</span></a>{% endif %}
+  </div>
+
+  <section class="list-surface" aria-label="فهرست {{ module.title }}">
+    <div class="list-toolbar">
+      <div class="list-summary"><span class="list-summary-dot"></span><strong>{{ page_obj.paginator.count|default:0 }}</strong><span>مورد در این بخش</span></div>
+      <form class="search-form" method="get" role="search">
+        <label class="sr-only" for="module-search">جست‌وجو در {{ module.title }}</label>
+        <span class="search-glyph" aria-hidden="true">⌕</span>
+        <input id="module-search" type="search" name="q" value="{{ q|default:'' }}" placeholder="جست‌وجو در {{ module.title }}…" autocomplete="off">
+        <button type="submit">جست‌وجو</button>
+      </form>
+    </div>
+    {% if items %}
+      <div class="result-list">
+        {% for item in items %}
+          <a class="result-row" href="{{ item.url }}">
+            <span class="result-index">{{ forloop.counter0|add:page_obj.start_index|stringformat:"02d" }}</span>
+            <span class="result-main">
+              {% if item.eyebrow %}<span class="result-eyebrow">{{ item.eyebrow }}</span>{% endif %}
+              <strong>{{ item.title }}</strong>
+              {% if item.subtitle %}<small>{{ item.subtitle }}</small>{% endif %}
+              {% if item.meta %}<span class="result-meta">{% for part in item.meta %}<span>{{ part }}</span>{% endfor %}</span>{% endif %}
+            </span>
+            {% if item.badge %}<span class="pill tone-{{ item.tone|default:'neutral' }}">{{ item.badge }}</span>{% endif %}
+            <span class="result-arrow" aria-hidden="true">↖</span>
+          </a>
+        {% endfor %}
+      </div>
+    {% else %}
+      <div class="empty-state"><span class="empty-mark" aria-hidden="true">◇</span><h2>{% if q %}موردی پیدا نشد{% else %}این بخش هنوز خالی است{% endif %}</h2><p>{% if q %}عبارت دیگری را جست‌وجو کن.{% else %}اولین رکورد را ثبت کن تا جریان کار از اینجا شروع شود.{% endif %}</p>{% if create_url and not q %}<a class="button button-quiet" href="{{ create_url }}">ثبت اولین مورد ←</a>{% endif %}</div>
+    {% endif %}
+    {% if page_obj.has_other_pages %}
+      <nav class="pagination" aria-label="صفحه‌بندی">
+        {% if page_obj.has_previous %}<a href="?q={{ q|urlencode }}&page={{ page_obj.previous_page_number }}">صفحهٔ قبل →</a>{% else %}<span></span>{% endif %}
+        <span>صفحهٔ {{ page_obj.number }} از {{ page_obj.paginator.num_pages }}</span>
+        {% if page_obj.has_next %}<a href="?q={{ q|urlencode }}&page={{ page_obj.next_page_number }}">← صفحهٔ بعد</a>{% else %}<span></span>{% endif %}
+      </nav>
+    {% endif %}
+  </section>
+{% endblock %}

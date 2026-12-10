@@ -1,0 +1,40 @@
+{% extends "dashboard/base.html" %}
+{% block title %}{{ form_title }} | Pentest Workbench{% endblock %}
+{% block content %}
+  <div class="page-heading form-heading">
+    <div>
+      <a class="back-link" href="{{ cancel_url }}"><span aria-hidden="true">→</span> بازگشت</a>
+      <div class="eyebrow"><span class="eyebrow-line"></span> WORKSPACE / EDITOR</div>
+      <h1>{{ form_title }}</h1>
+      {% if form_subtitle %}<p>{{ form_subtitle }}</p>{% endif %}
+    </div>
+  </div>
+  <div class="form-layout">
+    <section class="form-surface" aria-label="{{ form_title }}">
+      <div class="surface-heading"><span class="surface-heading-icon" aria-hidden="true">✦</span><h2>مشخصات</h2></div>
+      <form method="post" {% if form_enctype %}enctype="{{ form_enctype }}"{% elif form.is_multipart %}enctype="multipart/form-data"{% endif %} novalidate>
+        {% csrf_token %}
+        {% for hidden in form.hidden_fields %}{{ hidden }}{% endfor %}
+        {% if form.non_field_errors %}<div class="form-alert" role="alert">{{ form.non_field_errors }}</div>{% endif %}
+        <div class="form-fields">
+          {% for field in form.visible_fields %}
+            <div class="form-field {% if field.errors %}has-error{% endif %}">
+              <label for="{{ field.id_for_label }}">{{ field.label }}{% if field.field.required %}<span class="required-mark" aria-label="الزامی"> *</span>{% endif %}</label>
+              {{ field }}
+              {% if field.help_text %}<p class="field-help">{{ field.help_text }}</p>{% endif %}
+              {% if field.errors %}<div class="field-errors" role="alert">{{ field.errors }}</div>{% endif %}
+            </div>
+          {% endfor %}
+        </div>
+        <div class="form-actions"><button class="button button-primary" type="submit">{{ submit_label|default:"ذخیره" }} <span aria-hidden="true">←</span></button><a class="button button-quiet" href="{{ cancel_url }}">انصراف</a></div>
+      </form>
+    </section>
+    <aside class="form-aside">
+      <div class="aside-signal"><span class="status-led"></span> آماده برای ثبت</div>
+      <h2>همه‌چیز به هم متصل می‌ماند.</h2>
+      <p>رکوردی که اینجا می‌سازی در فضای کاری فعال ذخیره می‌شود و می‌توانی آن را از ارزیابی، تارگت یا یافتهٔ مرتبط دنبال کنی.</p>
+      <div class="aside-line"></div>
+      <span class="aside-code">TAPREPO / STRUCTURED INTELLIGENCE</span>
+    </aside>
+  </div>
+{% endblock %}

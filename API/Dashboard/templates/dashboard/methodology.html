@@ -1,0 +1,104 @@
+{% extends "dashboard/base.html" %}
+{% block title %}{{ module.title }} | Pentest Workbench{% endblock %}
+{% block content %}
+  <div class="page-heading methodology-heading">
+    <div>
+      <a class="back-link" href="{% url 'dashboard-module' module='vih' %}"><span aria-hidden="true">→</span> هوش تهدید VIH</a>
+      <div class="eyebrow"><span class="eyebrow-line"></span> AGENT / METHODOLOGY REVIEW</div>
+      <h1>{{ module.title }}</h1>
+      <p>پیشنهادهای ایجنت را همراه دلیل و citation بررسی کن و دربارهٔ ورودشان به متدولوژی تصمیم بگیر.</p>
+    </div>
+    <span class="vih-connection-pill is-online"><i></i>{% if can_review_methodology %}بازبینی انسانی فعال{% else %}فقط مشاهده{% endif %}</span>
+  </div>
+
+  <div class="methodology-guardrail">
+    <strong>چرخهٔ تغییر متدولوژی</strong>
+    <span>ایجنت فقط پیشنهاد مستند ثبت می‌کند. پذیرش، رد و انتقال پیشنهاد پذیرفته‌شده به فایل مهارت با بازبینی انسانی انجام می‌شود.</span>
+  </div>
+
+  <section class="section-block methodology-panel">
+    <nav class="vih-tabs" aria-label="وضعیت پیشنهادها">
+      <a href="?status=pending" class="{% if proposal_status_filter == 'pending' %}is-active{% endif %}">در انتظار بررسی</a>
+      <a href="?status=accepted" class="{% if proposal_status_filter == 'accepted' %}is-active{% endif %}">پذیرفته‌شده</a>
+      <a href="?status=rejected" class="{% if proposal_status_filter == 'rejected' %}is-active{% endif %}">ردشده</a>
+      <a href="?status=all" class="{% if proposal_status_filter == 'all' %}is-active{% endif %}">همه</a>
+    </nav>
+
+    {% if proposals %}
+      <div class="methodology-list">
+        {% for proposal in proposals %}
+          <article class="methodology-card">
+            <header class="methodology-card-head">
+              <div>
+                <span class="result-eyebrow">{{ proposal.methodology_key }} · {{ proposal.get_change_type_display }} · #{{ proposal.id }}</span>
+                <h2>{{ proposal.title }}</h2>
+              </div>
+              <span class="pill {% if proposal.status == 'accepted' %}tone-success{% elif proposal.status == 'rejected' %}tone-danger{% else %}tone-warning{% endif %}">{{ proposal.get_status_display }}</span>
+            </header>
+
+            <p class="methodology-summary">{{ proposal.change_summary }}</p>
+            <div class="methodology-detail-grid">
+              <section><h3>دلیل</h3><p>{{ proposal.rationale|linebreaksbr }}</p></section>
+              <section><h3>بررسی‌های پیشنهادی</h3><p>{{ proposal.proposed_checks|linebreaksbr }}</p></section>
+            </div>
+
+            <div class="methodology-meta">
+              <span>اطمینان ایجنت: {{ proposal.confidence }}</span>
+              {% if proposal.engagement %}<span>ارزیابی: {{ proposal.engagement.title }}</span>{% endif %}
+              {% if proposal.target %}<span>تارگت: {{ proposal.target.address|default:proposal.target.name }}</span>{% endif %}
+              {% if proposal.created_by %}<span>ثبت‌کننده: {{ proposal.created_by.get_username }}</span>{% endif %}
+            </div>
+
+            {% if proposal.affected_technologies %}
+              <div class="methodology-tags" aria-label="فناوری‌های مرتبط">
+                {% for technology in proposal.affected_technologies %}<span>{{ technology }}</span>{% endfor %}
+              </div>
+            {% endif %}
+
+            <details class="methodology-evidence">
+              <summary>منابع مستند ({{ proposal.citations|length }})</summary>
+              <ul>
+                {% for citation in proposal.citations %}
+                  <li>
+                    <strong>{{ citation.citation }} · {{ citation.title }}</strong>
+                    <small>{{ citation.source }}{% if citation.published_at %} · {{ citation.published_at }}{% endif %}</small>
+                    <p>{{ citation.excerpt|truncatechars:900 }}</p>
+                    {% if citation.url %}<a href="{{ citation.url }}" target="_blank" rel="noopener noreferrer">بازکردن منبع ↖</a>{% endif %}
+                  </li>
+                {% endfor %}
+              </ul>
+            </details>
+
+            {% if proposal.review_note %}<div class="methodology-review-note"><strong>یادداشت بازبین:</strong> {{ proposal.review_note|linebreaksbr }}</div>{% endif %}
+
+            {% if proposal.status == 'accepted' %}
+              {% if proposal.accepted_document %}
+                <p class="methodology-indexed">این تغییر با نسخه‌بندی در دانش workspace و RAG داخلی Workbench نمایه شد.
+                  <a href="{% url 'dashboard-detail' 'knowledge' proposal.accepted_document.id %}">دیدن سند ←</a>
+                </p>
+              {% endif %}
+              <a class="button button-quiet methodology-export" href="{% url 'vih-methodology-proposal-export' proposal.id %}">بازکردن خروجی Markdown برای انتقال دستی</a>
+            {% elif proposal.status == 'pending' and can_review_methodology %}
+              <form class="methodology-review-form" method="post">
+                {% csrf_token %}
+                <input type="hidden" name="proposal_id" value="{{ proposal.id }}">
+                <label for="review-note-{{ proposal.id }}">یادداشت بازبینی</label>
+                <textarea id="review-note-{{ proposal.id }}" name="review_note" rows="2" maxlength="4000" placeholder="دلیل پذیرش یا مواردی که باید اصلاح شوند"></textarea>
+                <div class="methodology-review-actions">
+                  <button class="button button-primary" type="submit" name="decision" value="accepted">پذیرفتن پیشنهاد</button>
+                  <button class="button button-quiet" type="submit" name="decision" value="rejected">رد پیشنهاد</button>
+                </div>
+              </form>
+            {% endif %}
+          </article>
+        {% endfor %}
+      </div>
+    {% else %}
+      <div class="empty-state vih-empty">
+        <span class="empty-mark" aria-hidden="true">◇</span>
+        <h2>پیشنهادی در این وضعیت نیست</h2>
+        <p>ایجنت پس از بررسی شواهد VIH می‌تواند پیشنهاد مستند را از API ثبت کند.</p>
+      </div>
+    {% endif %}
+  </section>
+{% endblock %}

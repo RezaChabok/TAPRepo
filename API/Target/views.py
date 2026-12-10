@@ -6,15 +6,41 @@ from rest_framework.permissions import IsAuthenticated
 from rest_framework.response import Response
 
 from .models import Site, Subdomain, Target
-from .serializers import SubdomainSerializer, TargetSerializer, TargetWriteSerializer
+from .serializers import SubdomainSerializer, TargetSerializer, TargetV1Serializer, TargetWriteSerializer
 from .services import save_target
 from Workspace.permissions import WorkspaceRolePermission
+from Workspace.pagination import WorkspacePagination
 from Workspace.services import resolve_membership
 
 
 class TargetViewSet(viewsets.ModelViewSet):
     serializer_class = TargetSerializer
     permission_classes = [IsAuthenticated, WorkspaceRolePermission]
+    pagination_class = WorkspacePagination
+
+    def is_api_request(self):
+        request = getattr(self, "request", None)
+        return request is None or request.path.startswith("/api/v1/")
+
+    def paginate_queryset(self, queryset):
+        if self.is_api_request():
+            return super().paginate_queryset(queryset)
+        return None
+
+    def get_serializer_class(self):
+        if self.is_api_request():
+            if self.action in {"create", "update", "partial_update", "update_target"}:
+                return TargetWriteSerializer
+            return TargetV1Serializer
+        return TargetSerializer
+
+    def serialize_target(self, target):
+        serializer_class = (
+            TargetV1Serializer
+            if self.is_api_request()
+            else TargetSerializer
+        )
+        return serializer_class(target).data
 
     def get_workspace_membership(self):
         if not hasattr(self, "_workspace_membership"):
@@ -48,7 +74,7 @@ class TargetViewSet(viewsets.ModelViewSet):
         write_serializer = TargetWriteSerializer(data=request.data)
         write_serializer.is_valid(raise_exception=True)
         target, _ = save_target(write_serializer.validated_data, workspace=membership.workspace)
-        return Response(self.get_serializer(target).data, status=status.HTTP_200_OK)
+        return Response(self.serialize_target(target), status=status.HTTP_200_OK)
 
     def update(self, request, *args, **kwargs):
         partial = kwargs.pop("partial", False)
@@ -68,7 +94,7 @@ class TargetViewSet(viewsets.ModelViewSet):
         target, _ = save_target(values, workspace=membership.workspace, instance=target)
         if target is None:
             raise NotFound("Target no longer exists in the selected workspace.")
-        return Response(TargetSerializer(target).data)
+        return Response(self.serialize_target(target))
 
     def partial_update(self, request, *args, **kwargs):
         kwargs["partial"] = True
@@ -89,4 +115,4 @@ class TargetViewSet(viewsets.ModelViewSet):
                 {"error": "No target found with the given address"},
                 status=status.HTTP_404_NOT_FOUND,
             )
-        return Response(self.get_serializer(target).data)
+        return Response(self.serialize_target(target))

@@ -14,7 +14,8 @@ def resolve_membership(request):
         user=user,
         workspace__is_quarantined=False,
     ).select_related("workspace")
-    requested_id = request.headers.get("X-TAPRepo-Workspace") or request.query_params.get("workspace")
+    query_params = getattr(request, "query_params", getattr(request, "GET", {}))
+    requested_id = request.headers.get("X-TAPRepo-Workspace") or query_params.get("workspace")
     if requested_id:
         try:
             requested_id = int(requested_id)

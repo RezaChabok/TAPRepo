@@ -1,6 +1,6 @@
 # Migration, backup, restore, and recovery
 
-Status: current source tree supports clean v2 initialization and explicit Django migrations. An end-to-end upgrade of the original user database has intentionally not been performed. Run these procedures only on data you own or are explicitly authorized to administer.
+Status: current source tree supports clean initialization and explicit Django migrations. An end-to-end upgrade of the original user database has intentionally not been performed. Run these procedures only on data you own or are explicitly authorized to administer.
 
 ## Safety rules
 
@@ -8,7 +8,7 @@ Status: current source tree supports clean v2 initialization and explicit Django
 2. Stop application writers before taking an offline file copy. For a live SQLite database, do not copy only the main `.sqlite3` file while WAL mode may be active; use SQLite's backup API.
 3. Keep the backup outside the repository, restrict permissions, and verify it before any migration.
 4. Do not initialize a legacy database with `taprepo init`. It deliberately refuses any existing unrecognized, legacy, or incomplete database.
-5. The built-in `taprepo backup` accepts only a complete v2 database. It creates a new SQLite backup and a `.manifest.json`, refuses overwrite, and uses a consistent SQLite backup operation.
+5. The built-in `taprepo backup` accepts the current complete TAPRepo schema and the specifically recognized prior TAPRepo schema. It creates a SQLite backup and `.manifest.json`; when evidence files exist, it also creates a `.artifacts.zip` sidecar. It refuses overwrite and uses a consistent SQLite backup operation.
 6. Current migration code quarantines records with ambiguous or absent workspace ownership. It does not create memberships or infer user ownership. Review and reconcile quarantined records explicitly before normal use.
 
 ## Prepare a protected copy of a legacy database
@@ -75,9 +75,9 @@ The JSON report classifies results as `success`, `failure`, or `uncertain`. For 
 
 Keep the original database and verified backup unchanged. Configure the application to use the accepted migrated copy by setting `TAPREPO_DB_PATH` in a private environment or configuration file. Do not overwrite or rename the original as part of this procedure. Run `python manage.py check`, API authentication/scope tests, and `taprepo doctor --json` against the selected database. Quarantined rows remain hidden from ordinary workspace selection until an administrator explicitly reviews and reassigns them.
 
-## v2 JSONL transfer
+## JSONL transfer
 
-Portable export/import handles target, parameter, and current document revision records. It is workspace-scoped; quarantined workspaces cannot be selected. Import supports schema version 1, streams one JSONL record at a time, validates each row before applying it, and wraps writes in one transaction so a late invalid row rolls back the batch. Current bounds: 16 MiB per file, 10,000 records, 512 KiB per line, and the Knowledge document size limit per document. Symlink inputs are rejected. Dry-run validates format and content without writing; it does not reserve uniqueness keys or guarantee future absence of database conflicts.
+Portable export/import schema version 1 handles targets, parameters, and current document revisions. It is workspace-scoped; quarantined workspaces cannot be selected. Export refuses a workspace with engagements, scope links, evidence files, or engagement-scoped findings/documents because v1 cannot preserve those relationships. Use the complete backup command for that data until a newer portable bundle format exists. Import streams one JSONL record at a time, validates each row before applying it, and wraps writes in one transaction so a late invalid row rolls back the batch. Current bounds: 16 MiB per file, 10,000 records, 512 KiB per line, and the Knowledge document size limit per document. Symlink inputs are rejected. Dry-run validates format and content without writing; it does not reserve uniqueness keys or guarantee future absence of database conflicts.
 
 ```bash
 taprepo export --workspace WORKSPACE_ID --format jsonl --output records.jsonl
@@ -87,9 +87,9 @@ taprepo import records.jsonl --workspace WORKSPACE_ID --on-conflict error --json
 
 `--on-conflict` applies to document identity/content conflicts (`error`, `skip`, or `replace`); target and parameter records are merged using their workspace-scoped identity. Exports are created as new mode-`0600` files and never overwrite an existing path. JSONL carries assessment content; store and transfer it with the same confidentiality as the source database.
 
-## v2 database backup and restore
+## Database backup and restore
 
-Use new output paths. The backup command refuses overwrites and verifies schema and integrity before and after copying. The sidecar manifest records format, timestamp, SQLite version, integrity result, and migration versions; SQLite is still not encrypted by TAPRepo.
+Use new output paths. The backup command refuses overwrites and verifies schema and integrity before and after copying. The sidecar manifest records format, timestamp, SQLite version, integrity result, and migration versions. When evidence artifacts exist, the companion `.artifacts.zip` contains only private storage files whose hashes and sizes match the database. Keep the SQLite file, manifest, and artifact archive together. Restore verifies archive members against database metadata, rejects unsafe paths and mismatched hashes, and restores files under `TAPREPO_ARTIFACT_ROOT` (default: `~/.local/share/taprepo/artifacts`). SQLite is still not encrypted by TAPRepo.
 
 ```bash
 taprepo backup --output "$HOME/private-backups/taprepo.sqlite3"
@@ -99,7 +99,7 @@ taprepo restore --input "$HOME/private-backups/taprepo.sqlite3" \
 taprepo doctor --json
 ```
 
-Restore writes only to a new path and will not replace the input or an existing destination. Validate the restored database with `taprepo doctor`, `PRAGMA integrity_check`, scoped record counts, and representative searches before changing the application configuration. Keep backup and manifest together.
+Restore writes only to a new database path and will not replace the input or an existing destination. Validate the restored database with `taprepo doctor`, `PRAGMA integrity_check`, scoped record counts, and representative searches before changing the application configuration. Keep the database, manifest, and any `.artifacts.zip` sidecar together; use the same artifact root configuration in the restored application.
 
 ## Recovery
 

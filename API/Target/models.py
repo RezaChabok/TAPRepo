@@ -1,7 +1,11 @@
 import ipaddress
+import uuid
 
+from django.conf import settings
 from django.core.exceptions import ValidationError
+from django.core.files.storage import FileSystemStorage
 from django.db import models
+from django.utils.deconstruct import deconstructible
 
 
 def validate_ip_address(value):
@@ -65,6 +69,29 @@ class FindingType(models.Model):
         return self.name
 
 
+@deconstructible
+class PrivateArtifactStorage(FileSystemStorage):
+    """Private local storage; artifact links are served only by authorized API views."""
+
+    def __init__(self):
+        from django.conf import settings
+
+        super().__init__(
+            location=settings.TAPREPO_ARTIFACT_ROOT,
+            base_url="/private-artifacts/",
+            file_permissions_mode=0o600,
+            directory_permissions_mode=0o700,
+        )
+
+    def url(self, name):
+        raise ValueError("Private artifacts do not have public URLs.")
+
+
+def artifact_upload_path(instance, filename):
+    del instance, filename
+    return uuid.uuid4().hex
+
+
 class Vulnerability(models.Model):
     # Legacy API/model name retained. Each new attached row is an occurrence.
     name = models.TextField(null=True, blank=True)
@@ -77,6 +104,58 @@ class Vulnerability(models.Model):
     cvss = models.TextField(null=True, blank=True)
     write_up = models.TextField(null=True, blank=True)
     report = models.TextField(null=True, blank=True)
+
+    class Status(models.TextChoices):
+        NEW = "new", "New"
+        TRIAGED = "triaged", "Triaged"
+        CONFIRMED = "confirmed", "Confirmed"
+        DUPLICATE = "duplicate", "Duplicate"
+        ACCEPTED_RISK = "accepted_risk", "Accepted risk"
+        FIXED = "fixed", "Fixed"
+        CLOSED = "closed", "Closed"
+
+    class Severity(models.TextChoices):
+        INFO = "info", "Informational"
+        LOW = "low", "Low"
+        MEDIUM = "medium", "Medium"
+        HIGH = "high", "High"
+        CRITICAL = "critical", "Critical"
+
+    # Explicit context for new engagement-scoped findings. The legacy M2M
+    # relationship remains available to preserve existing API records.
+    engagement = models.ForeignKey(
+        "Workspace.Engagement",
+        null=True,
+        blank=True,
+        on_delete=models.SET_NULL,
+        related_name="findings",
+    )
+    primary_target = models.ForeignKey(
+        "Target.Target",
+        null=True,
+        blank=True,
+        on_delete=models.SET_NULL,
+        related_name="primary_findings",
+    )
+    status = models.CharField(max_length=16, choices=Status.choices, default=Status.NEW)
+    severity = models.CharField(max_length=16, choices=Severity.choices, blank=True)
+    confidence = models.DecimalField(max_digits=4, decimal_places=3, null=True, blank=True)
+    remediation = models.TextField(blank=True)
+    created_at = models.DateTimeField(auto_now_add=True)
+    updated_at = models.DateTimeField(auto_now=True)
+
+    class Meta:
+        indexes = [
+            models.Index(fields=("engagement", "status", "id"), name="finding_engage_status_idx"),
+            models.Index(fields=("primary_target", "status", "id"), name="finding_target_status_idx"),
+        ]
+        constraints = [
+            models.CheckConstraint(
+                condition=models.Q(confidence__isnull=True)
+                | models.Q(confidence__gte=0, confidence__lte=1),
+                name="finding_confidence_range",
+            ),
+        ]
 
     def __str__(self):
         return self.name or "Unspecified finding"
@@ -170,3 +249,105 @@ class Site(AbstractBaseModel):
 
 class Target(AbstractBaseModel):
     SubSite = models.ManyToManyField(Site, blank=True)
+
+
+class EngagementTarget(models.Model):
+    class ScopeStatus(models.TextChoices):
+        PENDING_REVIEW = "pending_review", "Pending review"
+        IN_SCOPE = "in_scope", "In scope"
+        OUT_OF_SCOPE = "out_of_scope", "Out of scope"
+        EXCLUDED = "excluded", "Excluded"
+
+    engagement = models.ForeignKey(
+        "Workspace.Engagement", on_delete=models.CASCADE, related_name="target_links"
+    )
+    target = models.ForeignKey(Target, on_delete=models.CASCADE, related_name="engagement_links")
+    scope_status = models.CharField(
+        max_length=20, choices=ScopeStatus.choices, default=ScopeStatus.PENDING_REVIEW
+    )
+    scope_notes = models.TextField(blank=True)
+    authorization_reference = models.CharField(max_length=512, blank=True)
+    created_at = models.DateTimeField(auto_now_add=True)
+
+    class Meta:
+        ordering = ("id",)
+        constraints = [
+            models.UniqueConstraint(
+                fields=("engagement", "target"), name="engagement_target_unique"
+            ),
+        ]
+        indexes = [
+            models.Index(fields=("engagement", "scope_status"), name="engage_target_scope_idx"),
+            models.Index(fields=("target", "engagement"), name="target_engage_lookup_idx"),
+        ]
+
+
+class EvidenceArtifact(models.Model):
+    class Kind(models.TextChoices):
+        RECON = "recon", "Recon"
+        EVIDENCE = "evidence", "Evidence"
+        POC = "poc", "Proof of concept"
+        REPORT = "report", "Report"
+        REQUEST_RESPONSE = "request_response", "Request/response"
+        SCRIPT = "script", "Script"
+        SCOPE = "scope", "Scope"
+        STATE = "state", "Engagement state"
+        OTHER = "other", "Other"
+
+    class Sensitivity(models.TextChoices):
+        RESTRICTED = "restricted", "Restricted"
+        CONFIDENTIAL = "confidential", "Confidential"
+        INTERNAL = "internal", "Internal"
+
+    workspace = models.ForeignKey(
+        "Workspace.Workspace", on_delete=models.PROTECT, related_name="artifacts"
+    )
+    engagement = models.ForeignKey(
+        "Workspace.Engagement",
+        null=True,
+        blank=True,
+        on_delete=models.PROTECT,
+        related_name="artifacts",
+    )
+    target = models.ForeignKey(
+        Target, null=True, blank=True, on_delete=models.PROTECT, related_name="artifacts"
+    )
+    finding = models.ForeignKey(
+        Vulnerability,
+        null=True,
+        blank=True,
+        on_delete=models.PROTECT,
+        related_name="artifacts",
+    )
+    document = models.ForeignKey(
+        "Knowledge.Document",
+        null=True,
+        blank=True,
+        on_delete=models.PROTECT,
+        related_name="artifacts",
+    )
+    file = models.FileField(storage=PrivateArtifactStorage(), upload_to=artifact_upload_path)
+    title = models.CharField(max_length=255)
+    kind = models.CharField(max_length=32, choices=Kind.choices, default=Kind.OTHER)
+    original_filename = models.CharField(max_length=255)
+    sha256 = models.CharField(max_length=64)
+    size_bytes = models.PositiveBigIntegerField()
+    content_type = models.CharField(max_length=127, blank=True)
+    sensitivity = models.CharField(
+        max_length=16, choices=Sensitivity.choices, default=Sensitivity.RESTRICTED
+    )
+    created_by = models.ForeignKey(
+        settings.AUTH_USER_MODEL,
+        null=True,
+        blank=True,
+        on_delete=models.SET_NULL,
+        related_name="taprepo_artifacts_uploaded",
+    )
+    created_at = models.DateTimeField(auto_now_add=True)
+
+    class Meta:
+        ordering = ("-created_at", "-id")
+        indexes = [
+            models.Index(fields=("workspace", "engagement", "created_at"), name="artifact_scope_time_idx"),
+            models.Index(fields=("target", "created_at"), name="artifact_target_time_idx"),
+        ]

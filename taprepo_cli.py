@@ -16,15 +16,19 @@ from urllib.parse import quote
 REPOSITORY_ROOT = Path(__file__).resolve().parent
 API_ROOT = REPOSITORY_ROOT / "API"
 LATEST_MIGRATIONS = {
-    "Workspace": "0001_initial",
-    "Knowledge": "0001_initial",
-    "Target": "0007_alter_site_address_alter_target_address_and_more",
+    "Workspace": "0002_engagement_engagementevent_and_more",
+    "Knowledge": "0002_document_engagement_document_finding_document_target_and_more",
+    "Target": "0010_vulnerability_finding_confidence_range",
     "Parameter": "0007_site_workspace_alter_site_address_and_more",
 }
 REQUIRED_TABLES = {
     "Workspace_workspace",
     "Workspace_workspacemembership",
+    "Workspace_engagement",
+    "Workspace_engagementevent",
     "Target_target",
+    "Target_engagementtarget",
+    "Target_evidenceartifact",
     "Parameter_parameter",
     "taprepo_document",
     "taprepo_document_revision",
@@ -681,7 +685,6 @@ def command_import(args) -> int:
 
 
 def command_backup(args) -> int:
-    ensure_initialized(database_path())
     from taprepo_backup import backup_database
 
     emit(backup_database(database_path(), Path(args.output)), args.json)
@@ -822,7 +825,7 @@ def build_parser() -> argparse.ArgumentParser:
     import_parser.add_argument("--json", action="store_true")
     import_parser.set_defaults(handler=command_import)
 
-    backup_parser = subparsers.add_parser("backup", help="create a verified private SQLite backup")
+    backup_parser = subparsers.add_parser("backup", help="create a verified database and private artifact backup")
     backup_parser.add_argument("--output", required=True)
     backup_parser.add_argument("--json", action="store_true")
     backup_parser.set_defaults(handler=command_backup)
