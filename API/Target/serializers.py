@@ -1,6 +1,7 @@
 import ipaddress
 import hashlib
 import re
+from pathlib import PurePosixPath
 
 from rest_framework import serializers
 
@@ -18,6 +19,12 @@ from .models import (
     Subdomain,
     Target,
     Vulnerability,
+)
+from .artifact_metadata import (
+    LOCAL_ROOT_RE,
+    MAX_ARTIFACT_BYTES,
+    SHA256_RE,
+    normalize_local_path,
 )
 
 
@@ -253,9 +260,6 @@ class FindingSerializer(serializers.ModelSerializer):
         return finding
 
 
-MAX_ARTIFACT_BYTES = 50 * 1024 * 1024
-
-
 class EvidenceArtifactSerializer(serializers.ModelSerializer):
     engagement = serializers.PrimaryKeyRelatedField(
         queryset=Engagement.objects.none(), allow_null=True, required=False
@@ -270,7 +274,19 @@ class EvidenceArtifactSerializer(serializers.ModelSerializer):
         queryset=Document.objects.none(), allow_null=True, required=False
     )
     title = serializers.CharField(max_length=255, required=False, allow_blank=True)
-    file = serializers.FileField(write_only=True, allow_empty_file=False)
+    storage_mode = serializers.ChoiceField(
+        choices=EvidenceArtifact.StorageMode.choices,
+        required=False,
+        default=EvidenceArtifact.StorageMode.UPLOAD,
+    )
+    file = serializers.FileField(write_only=True, required=False, allow_empty_file=False)
+    original_filename = serializers.CharField(max_length=255, required=False, allow_blank=True)
+    sha256 = serializers.CharField(max_length=64, required=False, allow_blank=True)
+    size_bytes = serializers.IntegerField(min_value=0, max_value=9_223_372_036_854_775_807, required=False)
+    content_type = serializers.CharField(max_length=127, required=False, allow_blank=True)
+    local_root = serializers.CharField(max_length=64, required=False, allow_blank=True)
+    local_path = serializers.CharField(max_length=1024, required=False, allow_blank=True)
+    machine_label = serializers.CharField(max_length=128, required=False, allow_blank=True)
     download = serializers.SerializerMethodField()
 
     class Meta:
@@ -283,21 +299,21 @@ class EvidenceArtifactSerializer(serializers.ModelSerializer):
             "document",
             "title",
             "kind",
+            "storage_mode",
             "file",
             "original_filename",
             "sha256",
             "size_bytes",
             "content_type",
+            "local_root",
+            "local_path",
+            "machine_label",
             "sensitivity",
             "download",
             "created_at",
         ]
         read_only_fields = (
             "id",
-            "original_filename",
-            "sha256",
-            "size_bytes",
-            "content_type",
             "download",
             "created_at",
         )
@@ -314,14 +330,93 @@ class EvidenceArtifactSerializer(serializers.ModelSerializer):
             self.fields["document"].queryset = Document.objects.filter(workspace=workspace)
 
     def get_download(self, obj):
+        if obj.storage_mode == EvidenceArtifact.StorageMode.LOCAL:
+            return None
         return f"/api/v1/artifacts/{obj.pk}/download/"
+
+    def validate_storage_mode(self, value):
+        return value
+
+    def validate_local_root(self, value):
+        value = value.strip()
+        if value and not LOCAL_ROOT_RE.fullmatch(value):
+            raise serializers.ValidationError("Use a short identifier for the configured local root.")
+        return value
+
+    def validate_local_path(self, value):
+        if not value:
+            return ""
+        try:
+            return normalize_local_path(value)
+        except ValueError as exc:
+            raise serializers.ValidationError(str(exc)) from exc
+
+    def validate_machine_label(self, value):
+        value = value.strip()
+        if any(ord(char) < 32 or ord(char) == 127 for char in value):
+            raise serializers.ValidationError("Machine label cannot contain control characters.")
+        return value
+
+    def validate_original_filename(self, value):
+        value = value.replace("\\", "/").split("/")[-1]
+        value = re.sub(r"[\x00-\x1f\x7f]", "", value).strip()
+        if len(value) > 255:
+            value = value[:255]
+        return value
+
+    def validate_sha256(self, value):
+        value = value.lower().strip()
+        if value and not SHA256_RE.fullmatch(value):
+            raise serializers.ValidationError("Enter a 64-character SHA-256 digest.")
+        return value
 
     def validate_file(self, value):
         if value.size > MAX_ARTIFACT_BYTES:
-            raise serializers.ValidationError("Artifact size exceeds the 50 MiB limit.")
+            raise serializers.ValidationError("Artifact size exceeds the 20 MiB limit.")
         return value
 
     def validate(self, attrs):
+        storage_mode = attrs.get("storage_mode", EvidenceArtifact.StorageMode.UPLOAD)
+        uploaded = attrs.get("file")
+        local_root = attrs.get("local_root", "").strip()
+        local_path = attrs.get("local_path", "").strip()
+        machine_label = attrs.get("machine_label", "").strip()
+
+        if storage_mode == EvidenceArtifact.StorageMode.LOCAL:
+            if uploaded is not None:
+                raise serializers.ValidationError({"file": "Local references do not upload file contents."})
+            missing = [
+                field
+                for field, value in (
+                    ("local_root", local_root),
+                    ("local_path", local_path),
+                    ("machine_label", machine_label),
+                    ("sha256", attrs.get("sha256", "")),
+                    ("size_bytes", attrs.get("size_bytes")),
+                )
+                if value in ("", None)
+            ]
+            if missing:
+                raise serializers.ValidationError({field: "This field is required for a local reference." for field in missing})
+            if not attrs.get("sha256") or not SHA256_RE.fullmatch(attrs["sha256"]):
+                raise serializers.ValidationError({"sha256": "Enter a 64-character SHA-256 digest."})
+            original_filename = attrs.get("original_filename", "").strip()
+            if not original_filename:
+                attrs["original_filename"] = PurePosixPath(local_path).name
+            if not attrs.get("title", "").strip():
+                attrs["title"] = attrs["original_filename"]
+            attrs["local_root"] = local_root
+            attrs["local_path"] = local_path
+            attrs["machine_label"] = machine_label
+        else:
+            if uploaded is None:
+                raise serializers.ValidationError({"file": "A file is required for a private upload."})
+            if any(
+                attrs.get(field) not in ("", None)
+                for field in ("local_root", "local_path", "machine_label", "sha256", "size_bytes")
+            ):
+                raise serializers.ValidationError({"local_path": "Local path metadata is only valid for local references."})
+
         finding = attrs.get("finding")
         document = attrs.get("document")
         engagement = attrs.get("engagement", getattr(finding, "engagement", None))
@@ -365,6 +460,20 @@ class EvidenceArtifactSerializer(serializers.ModelSerializer):
         return attrs
 
     def create(self, validated_data):
+        if validated_data.get("storage_mode") == EvidenceArtifact.StorageMode.LOCAL:
+            validated_data.pop("file", None)
+            workspace = validated_data.pop("workspace")
+            local_root = validated_data["local_root"]
+            local_path = validated_data["local_path"]
+            artifact, _created = self.Meta.model.objects.update_or_create(
+                workspace=workspace,
+                storage_mode=EvidenceArtifact.StorageMode.LOCAL,
+                local_root=local_root,
+                local_path=local_path,
+                defaults=validated_data,
+            )
+            return artifact
+
         uploaded = validated_data["file"]
         digest = hashlib.sha256()
         for chunk in uploaded.chunks():
@@ -376,10 +485,14 @@ class EvidenceArtifactSerializer(serializers.ModelSerializer):
         if not validated_data.get("title", "").strip():
             validated_data["title"] = name
         validated_data.update(
+            storage_mode=EvidenceArtifact.StorageMode.UPLOAD,
             original_filename=name,
             sha256=digest.hexdigest(),
             size_bytes=uploaded.size,
             content_type=(uploaded.content_type or "")[:127],
+            local_root="",
+            local_path="",
+            machine_label="",
         )
         instance = None
         try:

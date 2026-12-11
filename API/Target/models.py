@@ -283,6 +283,10 @@ class EngagementTarget(models.Model):
 
 
 class EvidenceArtifact(models.Model):
+    class StorageMode(models.TextChoices):
+        UPLOAD = "upload", "Private upload"
+        LOCAL = "local", "Local reference"
+
     class Kind(models.TextChoices):
         RECON = "recon", "Recon"
         EVIDENCE = "evidence", "Evidence"
@@ -326,7 +330,17 @@ class EvidenceArtifact(models.Model):
         on_delete=models.PROTECT,
         related_name="artifacts",
     )
-    file = models.FileField(storage=PrivateArtifactStorage(), upload_to=artifact_upload_path)
+    file = models.FileField(
+        storage=PrivateArtifactStorage(), upload_to=artifact_upload_path, blank=True
+    )
+    storage_mode = models.CharField(
+        max_length=16,
+        choices=StorageMode.choices,
+        default=StorageMode.UPLOAD,
+    )
+    local_root = models.CharField(max_length=64, blank=True)
+    local_path = models.CharField(max_length=1024, blank=True)
+    machine_label = models.CharField(max_length=128, blank=True)
     title = models.CharField(max_length=255)
     kind = models.CharField(max_length=32, choices=Kind.choices, default=Kind.OTHER)
     original_filename = models.CharField(max_length=255)
@@ -350,4 +364,11 @@ class EvidenceArtifact(models.Model):
         indexes = [
             models.Index(fields=("workspace", "engagement", "created_at"), name="artifact_scope_time_idx"),
             models.Index(fields=("target", "created_at"), name="artifact_target_time_idx"),
+        ]
+        constraints = [
+            models.UniqueConstraint(
+                fields=("workspace", "local_root", "local_path"),
+                condition=models.Q(storage_mode="local"),
+                name="artifact_local_reference_unique",
+            ),
         ]
