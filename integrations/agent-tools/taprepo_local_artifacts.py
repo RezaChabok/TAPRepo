@@ -236,7 +236,7 @@ def _resolve(args) -> int:
     path = resolve_local_artifact(
         reference,
         roots,
-        expected_machine=os.environ.get("TAPREPO_MACHINE_LABEL", "").strip(),
+        expected_machine=os.environ.get("TAPREPO_MACHINE_LABEL", "main-laptop").strip(),
         verify_sha256=args.verify_sha256,
     )
     print(path)

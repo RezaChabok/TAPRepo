@@ -398,7 +398,12 @@ class ArtifactForm(forms.Form):
     local_path = forms.CharField(label="مسیر نسبی محلی", max_length=1024, required=False)
     machine_label = forms.CharField(label="نام دستگاه", max_length=128, required=False)
     sha256 = forms.CharField(label="SHA-256 فایل محلی", max_length=64, required=False)
-    size_bytes = forms.IntegerField(label="اندازهٔ فایل محلی (بایت)", min_value=0, required=False)
+    size_bytes = forms.IntegerField(
+        label="اندازهٔ فایل محلی (بایت)",
+        min_value=0,
+        max_value=9_223_372_036_854_775_807,
+        required=False,
+    )
     kind = forms.ChoiceField(label="نوع فایل", choices=EvidenceArtifact.Kind.choices)
     sensitivity = forms.ChoiceField(label="سطح دسترسی", choices=EvidenceArtifact.Sensitivity.choices)
     engagement = forms.ModelChoiceField(label="ارزیابی", queryset=Engagement.objects.none(), required=False)

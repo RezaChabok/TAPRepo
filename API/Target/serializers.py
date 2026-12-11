@@ -282,7 +282,7 @@ class EvidenceArtifactSerializer(serializers.ModelSerializer):
     file = serializers.FileField(write_only=True, required=False, allow_empty_file=False)
     original_filename = serializers.CharField(max_length=255, required=False, allow_blank=True)
     sha256 = serializers.CharField(max_length=64, required=False, allow_blank=True)
-    size_bytes = serializers.IntegerField(min_value=0, required=False)
+    size_bytes = serializers.IntegerField(min_value=0, max_value=9_223_372_036_854_775_807, required=False)
     content_type = serializers.CharField(max_length=127, required=False, allow_blank=True)
     local_root = serializers.CharField(max_length=64, required=False, allow_blank=True)
     local_path = serializers.CharField(max_length=1024, required=False, allow_blank=True)
