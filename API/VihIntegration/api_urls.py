@@ -2,8 +2,10 @@ from django.urls import path
 
 from . import api
 from . import agent_api
+from . import ingest_api
 
 urlpatterns = [
+    path("ingest/", ingest_api.VihIngestAPI.as_view(), name="vih-ingest"),
     path("summary/", api.VihSummaryAPI.as_view(), name="vih-summary"),
     path("tweets/", api.VihTweetsAPI.as_view(), name="vih-tweets"),
     path("posts/", api.VihPostsAPI.as_view(), name="vih-posts"),

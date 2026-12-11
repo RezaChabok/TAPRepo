@@ -6,7 +6,7 @@
       <a class="back-link" href="{% url 'dashboard-home' %}"><span aria-hidden="true">→</span> خانهٔ عملیات</a>
       <div class="eyebrow"><span class="eyebrow-line"></span> VIH / THREAT INTELLIGENCE</div>
       <h1>{{ module.title }}</h1>
-      <p>فیدهای امنیتی و بازیابی دانش VIH را از همین پنل بخوان؛ اتصال به هر دو مخزن فقط‌خواندنی است.</p>
+      <p>فید و دانش امنیتی VIH در مخزن مرکزی TAPRepo؛ ایجنت‌ها همین داده‌ها را از API نسخه‌دار می‌خوانند.</p>
     </div>
     <span class="vih-connection-pill {% if vih_store_status.available %}is-online{% else %}is-offline{% endif %}">
       <i></i>{% if vih_store_status.available %}اتصال آماده{% elif vih_store_status.configured %}نیازمند بررسی اتصال{% else %}اتصال تنظیم نشده{% endif %}
@@ -14,9 +14,9 @@
   </div>
 
   <section class="metric-grid vih-metrics" aria-label="خلاصهٔ VIH">
-    <div class="metric"><div class="metric-top"><span>توییت ذخیره‌شده</span><span class="metric-glyph">𝕏</span></div><strong>{{ vih_summary.feed.tweets|default:0 }}</strong><small>از دیتابیس فید VIH</small></div>
-    <div class="metric"><div class="metric-top"><span>مقالهٔ Medium</span><span class="metric-glyph">▤</span></div><strong>{{ vih_summary.feed.posts|default:0 }}</strong><small>از دیتابیس فید VIH</small></div>
-    <div class="metric"><div class="metric-top"><span>مقالهٔ نمایه‌شده</span><span class="metric-glyph">⌕</span></div><strong>{{ vih_summary.rag.articles|default:0 }}</strong><small>در مخزن جست‌وجوی محلی</small></div>
+    <div class="metric"><div class="metric-top"><span>توییت ذخیره‌شده</span><span class="metric-glyph">𝕏</span></div><strong>{{ vih_summary.feed.tweets|default:0 }}</strong><small>در مخزن مرکزی TAPRepo</small></div>
+    <div class="metric"><div class="metric-top"><span>مقالهٔ Medium</span><span class="metric-glyph">▤</span></div><strong>{{ vih_summary.feed.posts|default:0 }}</strong><small>در مخزن مرکزی TAPRepo</small></div>
+    <div class="metric"><div class="metric-top"><span>مقالهٔ نمایه‌شده</span><span class="metric-glyph">⌕</span></div><strong>{{ vih_summary.rag.articles|default:0 }}</strong><small>در RAG مرکزی FTS5</small></div>
     <div class="metric"><div class="metric-top"><span>قطعهٔ قابل استناد</span><span class="metric-glyph">◇</span></div><strong>{{ vih_summary.rag.chunks|default:0 }}</strong><small>در نمایهٔ FTS5</small></div>
   </section>
 
@@ -43,10 +43,10 @@
       <div class="empty-state vih-empty">
         <span class="empty-mark" aria-hidden="true">{% if vih_store_status.configured %}◌{% else %}⌁{% endif %}</span>
         <h2>{% if vih_store_status.configured %}مخزن VIH در دسترس نیست{% else %}اتصال VIH آمادهٔ تنظیم است{% endif %}</h2>
-        <p>{% if vih_active_view == 'rag' %}مسیر فایل RAG محلی را در تنظیمات محیطی پنل مشخص کن.{% else %}مسیر دیتابیس SQLite فید VIH را در تنظیمات محیطی پنل مشخص کن.{% endif %}</p>
+        <p>{% if vih_active_view == 'rag' %}برای فعال‌شدن مخزن مرکزی، migrationهای TAPRepo را اجرا کن.{% else %}مخزن مرکزی پس از اجرای migrationها و همگام‌سازی روزانهٔ VIH آماده می‌شود.{% endif %}</p>
         <div class="vih-env-list">
-          {% if vih_active_view == 'rag' %}<code>VIH_RAG_DB_PATH=/path/to/rag.sqlite3</code>{% else %}<code>VIH_DATABASE_URL=sqlite:////path/to/security_feed.db</code>{% endif %}
-          <small>فایل باید از قبل وجود داشته باشد؛ داشبورد آن را ایجاد یا تغییر نمی‌دهد.</small>
+          <code>POST /api/v1/vih/ingest/</code>
+          <small>فید و RAG از مخزن SQLite مرکزی TAPRepo خوانده می‌شوند.</small>
         </div>
       </div>
     {% elif vih_active_view == 'rag' %}
@@ -71,7 +71,7 @@
           <div class="empty-state vih-empty"><span class="empty-mark">⌕</span><h2>نتیجه‌ای پیدا نشد</h2><p>عبارت دیگری جست‌وجو کن؛ هر نتیجه همراه شناسهٔ citation برگردانده می‌شود.</p></div>
         {% endif %}
       {% else %}
-        <div class="empty-state vih-empty"><span class="empty-mark">⌕</span><h2>دانش VIH را جست‌وجو کن</h2><p>نتیجه‌ها از مخزن محلی FTS5 می‌آیند و متن دقیق، منبع و citation دارند.</p></div>
+        <div class="empty-state vih-empty"><span class="empty-mark">⌕</span><h2>دانش VIH را جست‌وجو کن</h2><p>نتیجه‌ها از مخزن مرکزی FTS5 می‌آیند و متن دقیق، منبع و citation دارند.</p></div>
       {% endif %}
     {% elif vih_results %}
       <div class="vih-results-heading"><strong>{{ vih_result_count }}</strong><span>مورد در این بخش</span></div>

@@ -349,7 +349,7 @@ def backup_database(source_path: Path, output_path: Path) -> dict:
         manifest = {
             "application": "TAPRepo",
             "format_version": 1,
-            "created_at": dt.datetime.now(dt.UTC).isoformat(),
+            "created_at": dt.datetime.now(dt.timezone.utc).isoformat(),
             "integrity": verified["integrity"],
             "sqlite_version": sqlite3.sqlite_version,
             "migrations": verified["migrations"],

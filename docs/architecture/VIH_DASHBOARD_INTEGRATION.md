@@ -1,35 +1,38 @@
 # اتصال داشبورد به VIH
 
-داشبورد TAPRepo نقش پوستهٔ مرکزی Pentest Workbench را دارد. VIH به‌صورت
-ماژول هوش تهدید در همین رابط نمایش داده می‌شود؛ مدل‌های Django یا داده‌های
-VIH با هم ادغام یا منتقل نمی‌شوند.
+داشبورد TAPRepo نقش پوستهٔ مرکزی Pentest Workbench را دارد. GitHub Actions
+فید روزانهٔ VIH را با یک API محدود به SQLite مرکزی TAPRepo می‌فرستد؛ داشبورد و
+ایجنت‌ها همان داده‌ها را از API نسخه‌دار می‌خوانند. اجرای scraper و زمان‌بندی
+فید در GitHub Actions باقی می‌ماند.
 
 ## مرز اتصال
 
-- پنل به مخزن فید VIH (`tweets` و `posts`) و sidecar محلی RAG (`articles`،
-  `chunks` و `chunks_fts`) وصل می‌شود. فید از SQLite یا PostgreSQL می‌آید؛ RAG
-  فعلاً SQLite محلی باقی می‌ماند.
-- اتصال SQLite با `mode=ro` و `PRAGMA query_only=ON` باز می‌شود؛ اتصال
-  PostgreSQL هم با تراکنش `default_transaction_read_only` کار می‌کند. هیچ مسیر
-  عمومی برای نوشتن در VIH، اجرای scraper، تحلیل مدل یا ارسال تلگرام اضافه نشده است.
-- مسیرها باید جداگانه تنظیم شوند. داشبورد فایل گم‌شده را ایجاد نمی‌کند و
-  schema را migrate نمی‌کند.
+- فید و RAG مرکزی در جدول‌های `taprepo_vih_article` و
+  `taprepo_vih_article_chunk` در پایگاه‌دادهٔ TAPRepo ذخیره می‌شوند. متن منبع،
+  metadata و chunkهای citationدار در همان پایگاه‌داده می‌مانند.
+- اجرای scraper، دیتابیس فید VIH و sidecar محلی RAG جدا می‌مانند. روی
+  PythonAnywhere نیازی به mount کردن فایل GitHub Actions یا ایجاد اتصال شبکه به
+  دیتابیس VIH نیست.
+- مسیرهای legacy فقط برای توسعه و سازگاری محلی حفظ شده‌اند؛ SQLite آن‌ها با
+  `mode=ro` و PostgreSQL با تراکنش read-only باز می‌شود.
 - جست‌وجوی RAG از همان `build_fts5_query` در `shared-rag-core` استفاده می‌کند؛
   خروجی شامل متن chunk، منبع، بازهٔ متن و citation اصلی VIH است.
-- مسیرهای فید و RAG و مسیر context ایجنت فقط GET هستند و از JWT فعلی Pentest
-  Workbench استفاده می‌کنند. API ثبت پیشنهاد فقط در دیتابیس Workbench می‌نویسد؛
-  مخزن‌های VIH فقط‌خواندنی می‌مانند. مرورگر به صفحهٔ داخلی داشبورد می‌رود.
+- خواندن فید، جست‌وجوی RAG و context ایجنت با JWT فعلی Pentest Workbench
+  محافظت می‌شوند. تنها writer فید، endpoint همگام‌سازی با توکن جداگانهٔ
+  `VIH_INGEST_TOKEN` است؛ این توکن دسترسی JWT یا نقش dashboard ندارد.
 
 ## راه‌اندازی محلی
 
-در `TAPRepo/API/.env`، مخزن فید و مسیر sidecar RAG را وارد کنید:
+در میزبان مرکزی، `VIH_DATABASE_URL` و `VIH_RAG_DB_PATH` لازم نیستند. پس از
+اجرای migration، GitHub Actions رکوردها را مستقیم به TAPRepo می‌فرستد. برای
+توسعهٔ محلی می‌توان adapterهای قدیمی را با این تنظیمات فعال کرد:
 
 ```dotenv
 VIH_DATABASE_URL=sqlite:////absolute/path/to/VIH/security_feed.db
 VIH_RAG_DB_PATH=/absolute/path/to/vih/rag.sqlite3
 ```
 
-`VIH_DATABASE_URL` می‌تواند به PostgreSQL هم اشاره کند، برای نمونه:
+`VIH_DATABASE_URL` محلی می‌تواند به PostgreSQL هم اشاره کند، برای نمونه:
 
 ```dotenv
 VIH_DATABASE_URL=postgresql+psycopg2://readonly_user:password@127.0.0.1:5432/vih_db
@@ -48,17 +51,28 @@ python -m pip install '.[vih-postgres]'
 مسیر را به شکل کامل در `.env` بنویسید. کاربر اجرای Django باید اجازهٔ خواندن
 فایل را داشته باشد؛ مالک فایل نیز باید همان کاربر اجرای پنل باشد.
 
-پس از راه‌اندازی مجدد Django، ماژول «هوش تهدید VIH» در منو ظاهر می‌شود. اگر
-مسیر خالی یا نامعتبر باشد، پنل وضعیت تنظیمات را نشان می‌دهد و بقیهٔ داشبورد
-بدون اختلال کار می‌کند.
+در GitHub repository مربوط به VIH این دو Actions Secret را تنظیم کنید:
+
+| Secret | مقدار |
+|---|---|
+| `TAPREPO_BASE_URL` | origin با HTTPS، برای نمونه `https://taprepo.pythonanywhere.com` |
+| `TAPREPO_VIH_INGEST_TOKEN` | همان توکن تصادفی ۳۲ نویسه یا بیشتر که در محیط TAPRepo با نام `VIH_INGEST_TOKEN` تنظیم شده است |
+
+workflow داده‌های تازه/تغییرکرده را در batchهای حداکثر ۴تایی و ۱ MiB می‌فرستد.
+فایل sync state فقط بعد از موفقیت همهٔ batchها در Actions cache ذخیره می‌شود؛
+اگر ارتباط وسط کار قطع شود، اجرای بعدی همان داده‌ها را دوباره می‌فرستد و TAPRepo
+با شناسهٔ پایدار و hash آن‌ها را upsert می‌کند. متن هر رکورد حداکثر ۲۵۶ KiB
+است. workflow همچنان artifact JSON و خروجی Telegram موجود را می‌سازد.
 
 ## قرارداد API
 
-تمام مسیرها نیازمند `Authorization: Bearer <TAPRepo access token>` هستند.
+مسیرهای خواندن و agent نیازمند `Authorization: Bearer <TAPRepo access token>`
+هستند؛ endpoint ingest استثناست و فقط `X-VIH-Ingest-Token` اختصاصی را می‌پذیرد.
 
 | مسیر | کارکرد |
 |---|---|
-| `GET /api/v1/vih/summary/` | وضعیت اتصال و تعداد رکوردهای فید و RAG |
+| `POST /api/v1/vih/ingest/` | همگام‌سازی فید با `X-VIH-Ingest-Token`؛ مخصوص GitHub Actions |
+| `GET /api/v1/vih/summary/` | تعداد رکوردهای فید و RAG مرکزی |
 | `GET /api/v1/vih/tweets/?q=&limit=20&offset=0` | فهرست صفحه‌بندی‌شدهٔ توییت‌ها |
 | `GET /api/v1/vih/posts/?q=&limit=20&offset=0` | فهرست صفحه‌بندی‌شدهٔ مقاله‌ها |
 | `GET /api/v1/vih/rag/search/?q=<query>&limit=5` | بازیابی lexical با citationهای VIH |
@@ -73,9 +87,9 @@ python -m pip install '.[vih-postgres]'
 نتیجه برمی‌گرداند. ورودی FTS با helper هستهٔ مشترک به عبارت literal تبدیل
 می‌شود و به‌عنوان syntax خام اجرا نمی‌شود.
 
-اگر مخزن تنظیم نشده باشد، endpoint خلاصه وضعیت `configured=false` می‌دهد؛
-endpointهای داده برای مخزن در دسترس‌نبوده `503` و برای ورودی نامعتبر `400`
-برمی‌گردانند. هیچ path یا secret دیتابیس در پاسخ‌ها بازتاب داده نمی‌شود.
+endpoint همگام‌سازی بدون توکن معتبر `403` و برای ورودی نامعتبر `400` می‌دهد؛
+فید و RAG داده‌نشده خالی برمی‌گردند. هیچ path یا secret دیتابیس در پاسخ‌ها
+بازتاب داده نمی‌شود.
 
 ## چرخهٔ ایجنت و به‌روزرسانی متدولوژی
 
@@ -116,7 +130,8 @@ superuser نباشد و در workspace موردنظر فقط نقش `editor` د�
 ندارد و نقش editor اجازهٔ تأیید نمی‌دهد؛ تصمیم پذیرش فقط با مدیر workspace انجام
 می‌شود.
 
-بعد از دریافت این تغییر، migration جدید را روی دیتابیس Workbench اجرا کنید:
+در استقرار تازه، migrationها را فقط روی مسیر دیتابیس خصوصی و خالی اجرا کنید؛
+فایل قدیمی `API/db.sqlite3` را مستقیم migrate نکنید:
 
 ```bash
 cd API

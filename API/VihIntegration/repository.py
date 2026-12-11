@@ -1,8 +1,8 @@
-"""Read-only access to the existing VIH feed and local RAG stores.
+"""Access the central VIH corpus with a read-only legacy-store fallback.
 
 The dashboard deliberately does not import VIH's scraper, database bootstrap,
-Telegram, or analysis modules. SQLite stores use read-only URI mode; PostgreSQL
-feed connections use read-only transactions.
+Telegram, or analysis modules. The central article store serves feed and RAG
+reads; legacy SQLite/PostgreSQL stores remain read-only development fallbacks.
 """
 
 from __future__ import annotations
@@ -15,6 +15,8 @@ from pathlib import Path
 from urllib.parse import quote, urlsplit
 
 from decouple import config
+from django.db import DatabaseError, connection
+from django.db.models import Q
 from rag_core.retrieval import build_fts5_query
 from sqlalchemy import create_engine, text
 from sqlalchemy.engine import URL, make_url
@@ -197,9 +199,30 @@ def _rag_summary() -> dict:
         return {"configured": True, "available": False}
 
 
+def _central_feed_summary() -> dict | None:
+    if not _central_rag_tables_present():
+        return None
+    from .models import VihArticle
+
+    try:
+        return {
+            "configured": True,
+            "available": True,
+            "tweets": VihArticle.objects.filter(source="X/Twitter").count(),
+            "posts": VihArticle.objects.filter(source="Medium").count(),
+        }
+    except DatabaseError:
+        return {"configured": True, "available": False}
+
+
 def get_summary() -> dict:
     """Return feed and RAG counts, never creating or changing either database."""
-    return {"feed": _feed_summary(), "rag": _rag_summary()}
+    central_feed = _central_feed_summary()
+    central_rag = _central_rag_summary()
+    return {
+        "feed": central_feed if central_feed is not None else _feed_summary(),
+        "rag": central_rag if central_rag is not None else _rag_summary(),
+    }
 
 
 def _normalize_page(limit: int, offset: int) -> tuple[int, int]:
@@ -233,8 +256,50 @@ def _like_query(query: str) -> tuple[str, str]:
 
 
 def list_feed(kind: str, *, query: str = "", limit: int = PAGE_SIZE, offset: int = 0) -> dict:
-    """Return a bounded page from one fixed VIH table; all user values bind as parameters."""
+    """Return a bounded central-corpus page or a legacy read-only feed page."""
     limit, offset = _normalize_page(limit, offset)
+    _like_query(query)  # Validate the shared query contract before either adapter.
+    if _central_rag_tables_present():
+        from .models import VihArticle
+
+        if kind == "tweets":
+            records = VihArticle.objects.filter(source="X/Twitter")
+            if query.strip():
+                records = records.filter(text__icontains=query.strip())
+        elif kind == "posts":
+            records = VihArticle.objects.filter(source="Medium")
+            if query.strip():
+                records = records.filter(Q(title__icontains=query.strip()) | Q(url__icontains=query.strip()))
+        else:
+            raise VihInvalidQuery("kind must be tweets or posts")
+        try:
+            count = records.count()
+            page = records.order_by("-created_at", "article_id")[offset : offset + limit]
+            if kind == "tweets":
+                results = [
+                    {
+                        "id": record.article_id.removeprefix("x:"),
+                        "text": record.text[:20000],
+                        "url": record.url,
+                    }
+                    for record in page
+                ]
+            else:
+                results = [
+                    {"url": _safe_http_url(record.url), "title": record.title}
+                    for record in page
+                ]
+        except DatabaseError as exc:
+            raise VihStoreUnavailable from exc
+        return {
+            "count": count,
+            "limit": limit,
+            "offset": offset,
+            "next_offset": offset + limit if offset + limit < count else None,
+            "previous_offset": max(0, offset - limit) if offset else None,
+            "results": results,
+        }
+
     if kind == "tweets":
         table, value_column = "tweets", "text"
         select = "SELECT id, substr(COALESCE(text, ''), 1, 20000) AS text FROM tweets"
@@ -279,7 +344,7 @@ def list_feed(kind: str, *, query: str = "", limit: int = PAGE_SIZE, offset: int
     }
 
 
-def search_rag(query: str, *, limit: int = 5) -> list[dict]:
+def _search_external_rag(query: str, *, limit: int = 5) -> list[dict]:
     if isinstance(limit, bool) or not isinstance(limit, int) or not 1 <= limit <= 20:
         raise VihInvalidQuery("limit must be between 1 and 20")
     try:
@@ -323,7 +388,7 @@ def search_rag(query: str, *, limit: int = 5) -> list[dict]:
     ]
 
 
-def resolve_rag_citations(references: list[dict]) -> list[dict]:
+def _resolve_external_rag_citations(references: list[dict]) -> list[dict]:
     """Resolve agent-supplied article/chunk IDs to canonical VIH evidence snapshots."""
     if not isinstance(references, list) or not 1 <= len(references) <= MAX_CITATIONS:
         raise VihInvalidQuery(f"citations must contain between 1 and {MAX_CITATIONS} items")
@@ -385,9 +450,65 @@ def resolve_rag_citations(references: list[dict]) -> list[dict]:
     return results
 
 
+def _central_rag_tables_present() -> bool:
+    from .models import VihArticle, VihArticleChunk
+
+    try:
+        tables = set(connection.introspection.table_names())
+    except DatabaseError:
+        return False
+    return {VihArticle._meta.db_table, VihArticleChunk._meta.db_table}.issubset(tables)
+
+
+def _central_rag_summary() -> dict | None:
+    if not _central_rag_tables_present():
+        return None
+    from .models import VihArticle, VihArticleChunk
+
+    try:
+        return {
+            "configured": True,
+            "available": True,
+            "articles": VihArticle.objects.count(),
+            "chunks": VihArticleChunk.objects.count(),
+        }
+    except DatabaseError:
+        return {"configured": True, "available": False}
+
+
+def search_rag(query: str, *, limit: int = 5) -> list[dict]:
+    """Prefer the central TAPRepo corpus; keep the local read-only adapter for development."""
+    if not _central_rag_tables_present():
+        return _search_external_rag(query, limit=limit)
+
+    from .ingest import VihRAGStoreError, search_articles
+
+    try:
+        return search_articles(query, limit=limit)
+    except ValueError as exc:
+        raise VihInvalidQuery(str(exc)) from exc
+    except VihRAGStoreError as exc:
+        raise VihStoreUnavailable from exc
+
+
+def resolve_rag_citations(references: list[dict]) -> list[dict]:
+    """Resolve citations against the active central or legacy VIH index."""
+    if not _central_rag_tables_present():
+        return _resolve_external_rag_citations(references)
+
+    from .ingest import VihRAGStoreError, resolve_citations
+
+    try:
+        return resolve_citations(references)
+    except ValueError as exc:
+        raise VihInvalidQuery(str(exc)) from exc
+    except VihRAGStoreError as exc:
+        raise VihStoreUnavailable from exc
+
+
 def dashboard_feed_count():
     """Return a visible count when configured, otherwise a setup marker."""
-    status = _feed_summary()
+    status = _central_feed_summary() or _feed_summary()
     if not status.get("available"):
         return "—"
     return status.get("tweets", 0) + status.get("posts", 0)

@@ -28,7 +28,7 @@ engagements; scope status and findings belong to a specific engagement.
 
 ## ⚙️ Tech Stack
 
-- **Backend:** Python 3.12+, Django 6.x, Django REST Framework
+- **Backend:** Python 3.10+; Django 5.2 on Python 3.10–3.11 and Django 6 on Python 3.12+
 - **Authentication:** JWT via `djangorestframework-simplejwt` with access/refresh
   token rotation and blacklisting
 - **Rate Limiting:** DRF throttling classes (customizable per view)
@@ -36,9 +36,11 @@ engagements; scope status and findings belong to a specific engagement.
 - **Database:** SQLite as the local source of truth
 - **API Docs:** DRF Browsable API
 - **Dashboard:** a Persian RTL workspace interface with module lists, detail pages, and browser forms
-- **VIH integration:** an optional read-only SQLite/PostgreSQL feed and local RAG module, with authenticated agent API routes
+- **VIH integration:** a central SQLite/FTS5 feed and RAG corpus, fed by a bounded daily API sync from GitHub Actions and exposed to agents over JWT APIs
 
 The knowledge retrieval layer shares lightweight RAG primitives with VIH. See [the shared RAG core guide](docs/architecture/SHARED_RAG_CORE.md) for the adapter contract and adding another project.
+
+For the constrained PythonAnywhere Free demo deployment, see the [Persian deployment guide](docs/deployment/PYTHONANYWHERE_FREE_FA.md). Python 3.10 is past upstream security support, so keep that host limited to public threat-intelligence data.
 
 ## 🔒 Security Features
 
@@ -150,15 +152,16 @@ issued.
 
 ## 📡 API Overview
 
-The VIH module appears in the dashboard when connected. Configure
-`VIH_DATABASE_URL` (SQLite or PostgreSQL) and, if using its local FTS5 index,
-`VIH_RAG_DB_PATH` (SQLite) in `API/.env`. The dashboard opens both stores
-read-only; it does not run VIH scrapers, send Telegram messages, or create
-the databases. PostgreSQL connections use a read-only transaction; install
-`python -m pip install '.[vih-postgres]'` and use a database account with only
-`SELECT` privileges. Agent endpoints use TAPRepo JWT authentication:
+The VIH module reads a central corpus in TAPRepo's SQLite database. VIH's
+GitHub Actions workflow collects the feed and sends new or changed records to
+`POST /api/v1/vih/ingest/` using the dedicated `VIH_INGEST_TOKEN`; scrapers and
+Telegram delivery remain in VIH. The ingest endpoint chunks and indexes text
+with the shared RAG core and FTS5. For local development only, legacy
+`VIH_DATABASE_URL` and `VIH_RAG_DB_PATH` read-only adapters remain available.
+Agent read APIs use TAPRepo JWT authentication:
 
 - `GET /api/v1/vih/summary/`
+- `POST /api/v1/vih/ingest/` (GitHub Actions only; `X-VIH-Ingest-Token`)
 - `GET /api/v1/vih/tweets/?q=idor&limit=20&offset=0`
 - `GET /api/v1/vih/posts/?q=auth&limit=20&offset=0`
 - `GET /api/v1/vih/rag/search/?q=authentication%20bypass&limit=5`
@@ -180,7 +183,7 @@ only the `editor` role in its workspace; keep human admin credentials out of the
 agent. Rotating JWTs are cached with owner-only permissions under
 `~/.cache/taprepo/` when username/password credentials are used.
 See [the integration contract](docs/architecture/VIH_DASHBOARD_INTEGRATION.md)
-for setup details and the read-only data boundary.
+for the sync secrets, deployment boundary, and API contract.
 
 ### Workspaces, engagements, and activity
 

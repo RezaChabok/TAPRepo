@@ -25,7 +25,7 @@
 
 ## ⚙️ فناوری‌ها
 
-- **بک‌اند:** Python 3.12+, Django 6.x، Django REST Framework
+- **بک‌اند:** Python 3.10+؛ Django 5.2 برای Python 3.10–3.11 و Django 6 برای Python 3.12+
 - **احراز هویت:** JWT با استفاده از `djangorestframework-simplejwt`
   به همراه چرخش توکن و لیست سیاه (Blacklist)
 - **محدودیت نرخ:** کلاس‌های Throttling توکار DRF (قابل تنظیم برای هر View)
@@ -34,9 +34,10 @@
 - **پایگاه داده:** SQLite به‌عنوان منبع اصلی دادهٔ محلی
 - **مستندات API:** DRF Browsable API
 - **داشبورد:** پنل راست‌چین فارسی با فهرست، جزئیات و فرم‌های داخلی هر ماژول
-- **اتصال VIH:** نمایش فقط‌خواندنی فید SQLite/PostgreSQL و جست‌وجوی RAG، همراه API احراز هویت‌شده برای ایجنت‌ها
+- **اتصال VIH:** فید و RAG مرکزی در SQLite/FTS5؛ همگام‌سازی محدود از GitHub Actions و APIهای JWT برای ایجنت‌ها
 
 لایهٔ جست‌وجوی دانش از هستهٔ سبک مشترک با VIH استفاده می‌کند. برای قرارداد adapter و اتصال پروژهٔ تازه، [راهنمای هستهٔ مشترک RAG](docs/architecture/SHARED_RAG_CORE.md) را ببینید.
+راهنمای استقرار دموی PythonAnywhere Free در [این سند](docs/deployment/PYTHONANYWHERE_FREE_FA.md) است. چون Python 3.10 از پشتیبانی امنیتی upstream خارج شده، آن میزبان را فقط برای دادهٔ عمومی threat intelligence نگه دارید.
 
 ## 🔒 ویژگی‌های امنیتی
 
@@ -137,15 +138,15 @@ POST /api/token/refresh/
 
 ## 📡 نمای کلی API
 
-ماژول VIH پس از اتصال به دیتابیس ظاهر می‌شود. در `API/.env` مقدار
-`VIH_DATABASE_URL` را برای SQLite یا PostgreSQL و در صورت استفاده از نمایهٔ
-محلی، `VIH_RAG_DB_PATH` را برای فایل SQLite موجود تنظیم کنید. داشبورد هر دو
-مخزن را فقط‌خواندنی باز می‌کند؛ scraper اجرا نمی‌کند، پیام تلگرام نمی‌فرستد و
-دیتابیس نمی‌سازد. برای PostgreSQL، extra مربوط را با
-`python -m pip install '.[vih-postgres]'` نصب و کاربر دیتابیس را فقط با مجوز
-`SELECT` پیکربندی کنید. مسیرهای API ایجنت با همان JWT مربوط به TAPRepo محافظت می‌شوند:
+ماژول VIH از corpus مرکزی در SQLite خود TAPRepo می‌خواند. GitHub Actions فید
+را جمع‌آوری و رکوردهای جدید یا تغییرکرده را با توکن اختصاصی به
+`POST /api/v1/vih/ingest/` می‌فرستد؛ scraper و ارسال تلگرام در VIH می‌مانند.
+TAPRepo متن را با هستهٔ مشترک RAG قطعه‌بندی و با FTS5 نمایه می‌کند. متغیرهای
+`VIH_DATABASE_URL` و `VIH_RAG_DB_PATH` فقط برای adapterهای قدیمی و توسعهٔ محلی
+هستند. APIهای خواندن ایجنت با JWT محافظت می‌شوند:
 
 - `GET /api/v1/vih/summary/`
+- `POST /api/v1/vih/ingest/` (فقط GitHub Actions؛ هدر `X-VIH-Ingest-Token`)
 - `GET /api/v1/vih/tweets/?q=idor&limit=20&offset=0`
 - `GET /api/v1/vih/posts/?q=auth&limit=20&offset=0`
 - `GET /api/v1/vih/rag/search/?q=authentication%20bypass&limit=5`
@@ -165,6 +166,10 @@ POST /api/token/refresh/
 همان workspace بسازید و حساب مدیر را در اختیارش نگذارید؛ جفت JWT چرخشی کلاینت
 با مجوز محدود مالک در `~/.cache/taprepo/` ذخیره می‌شود. جزئیات در
 [قرارداد اتصال VIH](docs/architecture/VIH_DASHBOARD_INTEGRATION.md) آمده است.
+برای همگام‌سازی روزانه، secretهای `TAPREPO_BASE_URL` و
+`TAPREPO_VIH_INGEST_TOKEN` را در مخزن VIH و همان توکن را با نام
+`VIH_INGEST_TOKEN` در محیط خصوصی TAPRepo قرار دهید. مقدار توکن را در Git
+قرار ندهید.
 
 ### فضای کاری، ارزیابی و فعالیت
 

@@ -24,6 +24,18 @@ if not SECRET_KEY or SECRET_KEY in {'your-secret-key-here', 'replace-with-a-loca
 DEBUG = config('DEBUG', default=False, cast=bool)
 
 ALLOWED_HOSTS = config('ALLOWED_HOSTS', default='127.0.0.1,localhost', cast=lambda v: [s.strip() for s in v.split(',')])
+CSRF_TRUSTED_ORIGINS = config(
+    'CSRF_TRUSTED_ORIGINS',
+    default='',
+    cast=lambda value: [origin.strip() for origin in value.split(',') if origin.strip()],
+)
+TRUST_PROXY_SSL = config('TRUST_PROXY_SSL', default=False, cast=bool)
+if TRUST_PROXY_SSL:
+    SECURE_PROXY_SSL_HEADER = ('HTTP_X_FORWARDED_PROTO', 'https')
+SESSION_COOKIE_SECURE = config('SESSION_COOKIE_SECURE', default=TRUST_PROXY_SSL, cast=bool)
+CSRF_COOKIE_SECURE = config('CSRF_COOKIE_SECURE', default=TRUST_PROXY_SSL, cast=bool)
+SECURE_CONTENT_TYPE_NOSNIFF = True
+SECURE_REFERRER_POLICY = 'same-origin'
 
 
 # Application definition
@@ -39,6 +51,7 @@ INSTALLED_APPS = [
     'Target',
     'Parameter',
     'Knowledge',
+    'VihIntegration',
     'Dashboard',
     'rest_framework',
     'rest_framework_simplejwt',
@@ -153,6 +166,7 @@ REST_FRAMEWORK = {
     'DEFAULT_THROTTLE_RATES': {
         'anon': '20/hour',
         'user': '1000/hour',
+        'vih_ingest': '2000/hour',
     },
 }
 
