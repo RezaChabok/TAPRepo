@@ -3,8 +3,10 @@ from django.db import transaction
 from rest_framework import mixins, viewsets
 from rest_framework.decorators import action
 from rest_framework.exceptions import ValidationError
-from rest_framework.parsers import FormParser, MultiPartParser
+from rest_framework.parsers import FormParser, JSONParser, MultiPartParser
 from rest_framework.permissions import IsAuthenticated
+from rest_framework.response import Response
+from rest_framework import status
 
 from Workspace.permissions import WorkspaceRolePermission
 from Workspace.models import EngagementEvent
@@ -140,24 +142,34 @@ class EvidenceArtifactViewSet(
 ):
     serializer_class = EvidenceArtifactSerializer
     pagination_class = WorkspacePagination
-    parser_classes = (MultiPartParser, FormParser)
+    parser_classes = (MultiPartParser, FormParser, JSONParser)
 
     def get_queryset(self):
         queryset = EvidenceArtifact.objects.filter(workspace=self.get_workspace()).select_related(
             "engagement", "target", "finding", "document"
         )
-        for field in ("engagement", "target", "finding", "document"):
+        for field in ("engagement", "target", "finding", "document", "storage_mode"):
             value = self.request.query_params.get(field)
             if value:
-                queryset = queryset.filter(**{f"{field}_id": value})
+                filter_name = f"{field}_id" if field in {"engagement", "target", "finding", "document"} else field
+                queryset = queryset.filter(**{filter_name: value})
         return queryset
 
     def perform_create(self, serializer):
         artifact = None
+        is_new_reference = True
+        values = serializer.validated_data
+        if values.get("storage_mode") == EvidenceArtifact.StorageMode.LOCAL:
+            is_new_reference = not EvidenceArtifact.objects.filter(
+                workspace=self.get_workspace(),
+                storage_mode=EvidenceArtifact.StorageMode.LOCAL,
+                local_root=values.get("local_root", ""),
+                local_path=values.get("local_path", ""),
+            ).exists()
         try:
             with transaction.atomic():
                 artifact = serializer.save(workspace=self.get_workspace(), created_by=self.request.user)
-                if artifact.engagement_id:
+                if artifact.engagement_id and is_new_reference:
                     EngagementEvent.objects.create(
                         engagement=artifact.engagement,
                         kind=EngagementEvent.Kind.AGENT_ACTION,
@@ -173,6 +185,17 @@ class EvidenceArtifactViewSet(
     @action(detail=True, methods=("get",), url_path="download")
     def download(self, request, pk=None):
         artifact = self.get_object()
+        if artifact.storage_mode == EvidenceArtifact.StorageMode.LOCAL:
+            return Response(
+                {
+                    "detail": "This file is stored only on its registered local device.",
+                    "storage_mode": EvidenceArtifact.StorageMode.LOCAL,
+                    "local_root": artifact.local_root,
+                    "local_path": artifact.local_path,
+                    "machine_label": artifact.machine_label,
+                },
+                status=status.HTTP_409_CONFLICT,
+            )
         try:
             file_handle = artifact.file.open("rb")
         except (FileNotFoundError, OSError, ValueError) as exc:

@@ -173,8 +173,12 @@ def _item_for(module, obj):
                      tone={"critical": "critical", "high": "danger", "medium": "warning", "low": "info"}.get(obj.severity, "neutral"),
                      meta=[FINDING_STATUS.get(obj.status, obj.status), _when(obj.updated_at)])
     if module == "artifacts":
-        return _item(obj.title, obj.original_filename, module, obj.pk,
-                     eyebrow=f"ARTIFACT / {obj.pk}", badge=ARTIFACT_KIND.get(obj.kind, obj.kind),
+        subtitle = obj.original_filename
+        if obj.storage_mode == EvidenceArtifact.StorageMode.LOCAL:
+            subtitle = f"فقط محلی · {obj.local_root}/{obj.local_path}"
+        return _item(obj.title, subtitle, module, obj.pk,
+                     eyebrow=f"ARTIFACT / {obj.pk}",
+                     badge=("محلی · " if obj.storage_mode == EvidenceArtifact.StorageMode.LOCAL else "") + ARTIFACT_KIND.get(obj.kind, obj.kind),
                      tone="violet", meta=[obj.engagement.title if obj.engagement else "بدون ارزیابی", _when(obj.created_at)])
     if module == "knowledge":
         return _item(obj.title, obj.source_label or (obj.engagement.title if obj.engagement else "دانش عمومی"), module, obj.pk,
@@ -207,7 +211,11 @@ def _queryset(module, workspace, query=""):
     elif module == "artifacts":
         rows = EvidenceArtifact.objects.filter(workspace=workspace).select_related("engagement", "target").order_by("-created_at", "-id")
         if query:
-            rows = rows.filter(Q(title__icontains=query) | Q(original_filename__icontains=query))
+            rows = rows.filter(
+                Q(title__icontains=query)
+                | Q(original_filename__icontains=query)
+                | Q(local_path__icontains=query)
+            )
     elif module == "knowledge":
         rows = Document.objects.filter(workspace=workspace).select_related("engagement", "target").order_by("-updated_at", "-id")
         if query:
@@ -551,12 +559,19 @@ def module_detail(request, module, pk):
             _field("حساسیت", obj.get_sensitivity_display()),
             _field("اندازه", f"{obj.size_bytes:,} بایت"),
             _field("SHA-256", obj.sha256),
+            _field("محل نگهداری", "فقط محلی روی دستگاه" if obj.storage_mode == EvidenceArtifact.StorageMode.LOCAL else "فضای خصوصی TAPRepo"),
+            _field("دستگاه محلی", obj.machine_label if obj.storage_mode == EvidenceArtifact.StorageMode.LOCAL else ""),
+            _field("مسیر محلی", f"{obj.local_root}/{obj.local_path}" if obj.storage_mode == EvidenceArtifact.StorageMode.LOCAL else ""),
             _field("ارزیابی", obj.engagement.title if obj.engagement else "", _detail_url("engagements", obj.engagement_id) if obj.engagement_id else ""),
             _field("تارگت", obj.target.address if obj.target else "", _detail_url("targets", obj.target_id) if obj.target_id else ""),
             _field("یافته", obj.finding.name if obj.finding else "", _detail_url("findings", obj.finding_id) if obj.finding_id else ""),
             _field("زمان ثبت", _when(obj.created_at)),
         ]
-        actions = [_action("دانلود فایل", reverse("dashboard-artifact-download", args=[pk]), primary=True)]
+        actions = (
+            []
+            if obj.storage_mode == EvidenceArtifact.StorageMode.LOCAL
+            else [_action("دانلود فایل", reverse("dashboard-artifact-download", args=[pk]), primary=True)]
+        )
     elif module == "knowledge":
         revision = obj.revisions.filter(number=obj.current_revision).only("content").first()
         body = revision.content if revision else ""
@@ -727,8 +742,15 @@ def _save_form(module, form, workspace, user, instance=None):
             "title": values.get("title", ""),
             "kind": values["kind"],
             "sensitivity": values["sensitivity"],
-            "file": values["file"],
+            "storage_mode": values["storage_mode"],
+            "local_root": values.get("local_root", ""),
+            "local_path": values.get("local_path", ""),
+            "machine_label": values.get("machine_label", ""),
+            "sha256": values.get("sha256", ""),
+            "size_bytes": values.get("size_bytes"),
         }
+        if values.get("file") is not None:
+            data["file"] = values["file"]
         for key in ("engagement", "target", "finding", "document"):
             related = values.get(key)
             data[key] = related.pk if related is not None else None
@@ -738,9 +760,17 @@ def _save_form(module, form, workspace, user, instance=None):
                 form.add_error(key if key in form.fields else None, str(errors))
             return None
         artifact = None
+        is_new_reference = True
+        if values["storage_mode"] == EvidenceArtifact.StorageMode.LOCAL:
+            is_new_reference = not EvidenceArtifact.objects.filter(
+                workspace=workspace,
+                storage_mode=EvidenceArtifact.StorageMode.LOCAL,
+                local_root=values.get("local_root", ""),
+                local_path=values.get("local_path", ""),
+            ).exists()
         try:
             artifact = serializer.save(workspace=workspace, created_by=user)
-            if artifact.engagement_id:
+            if artifact.engagement_id and is_new_reference:
                 EngagementEvent.objects.create(
                     engagement=artifact.engagement, kind=EngagementEvent.Kind.AGENT_ACTION,
                     summary=f"مدرک پیوست شد: {artifact.title}.",
@@ -864,6 +894,8 @@ def artifact_download(request, pk):
     if not isinstance(context, dict):
         return context
     artifact = get_object_or_404(EvidenceArtifact, pk=pk, workspace=context["workspace"])
+    if artifact.storage_mode == EvidenceArtifact.StorageMode.LOCAL:
+        raise Http404("This file is stored only on its registered local device.")
     try:
         file_handle = artifact.file.open("rb")
     except (FileNotFoundError, OSError, ValueError) as exc:

@@ -207,9 +207,17 @@ authorization and rules of engagement before activating the engagement.
 Set its methodology key/version and active phase as well. Findings can only be
 attached to a target marked in scope.
 
-Evidence uploads are limited to 50 MiB and stored under
+Evidence uploads are limited to 20 MiB and stored under
 `TAPREPO_ARTIFACT_ROOT` with private permissions; files are downloaded through
-the authenticated API, never through public media URLs. `taprepo backup`
+the authenticated API, never through public media URLs. For larger files,
+`POST /api/v1/artifacts/` also accepts `storage_mode: "local"` with a safe
+relative `local_path`, `local_root`, `machine_label`, `size_bytes`, and
+`sha256`; this stores metadata only and never uploads or serves the file. A
+local agent must map `local_root` to an approved directory and resolve the
+path within that root. Cloud agents receive the reference metadata, not the
+local file contents. The local sync and path-safe resolver are documented in
+[`LOCAL_ARTIFACT_REFERENCES.md`](docs/architecture/LOCAL_ARTIFACT_REFERENCES.md).
+`taprepo backup`
 creates a SQLite backup plus a `.artifacts.zip` sidecar and manifest. Keep all
 three together. JSONL schema v1 refuses workspaces with engagement-scoped data
 because it cannot yet preserve that structure.

@@ -13,6 +13,12 @@ from django import forms
 from Knowledge.models import Document
 from Parameter.models import Parameter
 from Target.models import EngagementTarget, EvidenceArtifact, Target, Vulnerability
+from Target.artifact_metadata import (
+    LOCAL_ROOT_RE,
+    MAX_ARTIFACT_BYTES,
+    SHA256_RE,
+    normalize_local_path,
+)
 from Workspace.models import Engagement, EngagementEvent
 
 
@@ -55,6 +61,10 @@ _ARTIFACT_KIND = {
     "scope": "محدوده",
     "state": "وضعیت ارزیابی",
     "other": "سایر",
+}
+_ARTIFACT_STORAGE = {
+    "upload": "بارگذاری خصوصی در TAPRepo",
+    "local": "فقط محلی؛ فایل روی دستگاه می‌ماند",
 }
 _SENSITIVITY = {
     "restricted": "محدود",
@@ -381,8 +391,14 @@ class DocumentForm(forms.Form):
 
 
 class ArtifactForm(forms.Form):
-    file = forms.FileField(label="فایل")
+    storage_mode = forms.ChoiceField(label="محل نگهداری", choices=EvidenceArtifact.StorageMode.choices)
+    file = forms.FileField(label="فایل", required=False)
     title = forms.CharField(label="عنوان مدرک", max_length=255, required=False)
+    local_root = forms.CharField(label="شناسهٔ ریشهٔ محلی", max_length=64, required=False)
+    local_path = forms.CharField(label="مسیر نسبی محلی", max_length=1024, required=False)
+    machine_label = forms.CharField(label="نام دستگاه", max_length=128, required=False)
+    sha256 = forms.CharField(label="SHA-256 فایل محلی", max_length=64, required=False)
+    size_bytes = forms.IntegerField(label="اندازهٔ فایل محلی (بایت)", min_value=0, required=False)
     kind = forms.ChoiceField(label="نوع فایل", choices=EvidenceArtifact.Kind.choices)
     sensitivity = forms.ChoiceField(label="سطح دسترسی", choices=EvidenceArtifact.Sensitivity.choices)
     engagement = forms.ModelChoiceField(label="ارزیابی", queryset=Engagement.objects.none(), required=False)
@@ -393,11 +409,13 @@ class ArtifactForm(forms.Form):
     def __init__(self, *args, workspace, **kwargs):
         self.workspace = workspace
         initial = dict(kwargs.get("initial") or {})
+        initial.setdefault("storage_mode", EvidenceArtifact.StorageMode.UPLOAD)
         initial.setdefault("kind", EvidenceArtifact.Kind.EVIDENCE)
         initial.setdefault("sensitivity", EvidenceArtifact.Sensitivity.RESTRICTED)
         kwargs["initial"] = initial
         super().__init__(*args, **kwargs)
         self.fields["kind"].choices = _localized_choices(EvidenceArtifact.Kind, _ARTIFACT_KIND)
+        self.fields["storage_mode"].choices = _localized_choices(EvidenceArtifact.StorageMode, _ARTIFACT_STORAGE)
         self.fields["sensitivity"].choices = _localized_choices(EvidenceArtifact.Sensitivity, _SENSITIVITY)
         self.fields["engagement"].queryset = Engagement.objects.filter(workspace=workspace).order_by("-updated_at", "-id")
         self.fields["target"].queryset = Target.objects.filter(workspace=workspace).order_by("address", "pk")
@@ -406,15 +424,46 @@ class ArtifactForm(forms.Form):
             primary_target__workspace=workspace,
         ).order_by("-updated_at", "-id")
         self.fields["document"].queryset = Document.objects.filter(workspace=workspace).order_by("-updated_at", "-id")
-        self.fields["file"].help_text = "حداکثر ۵۰ مگابایت؛ فایل در فضای خصوصی نگهداری می‌شود."
+        self.fields["file"].help_text = "حداکثر ۲۰MiB؛ فایل در فضای خصوصی TAPRepo نگهداری می‌شود."
+        self.fields["local_path"].help_text = "مسیر نسبی زیر ریشهٔ محلی تنظیم‌شده؛ مسیر مطلق وارد نکن."
+        self.fields["local_root"].help_text = "شناسه‌ای که ایجنت محلی به پوشهٔ مجاز روی دستگاه نگاشت می‌کند."
 
     def clean_file(self):
-        uploaded = self.cleaned_data["file"]
+        uploaded = self.cleaned_data.get("file")
+        if uploaded is None:
+            return None
         if uploaded.size == 0:
             raise forms.ValidationError("فایل خالی پذیرفته نمی‌شود.")
-        if uploaded.size > 50 * 1024 * 1024:
-            raise forms.ValidationError("اندازهٔ فایل نباید از ۵۰ مگابایت بیشتر باشد.")
+        if uploaded.size > MAX_ARTIFACT_BYTES:
+            raise forms.ValidationError("اندازهٔ فایل نباید از ۲۰MiB بیشتر باشد.")
         return uploaded
+
+    def clean_local_root(self):
+        value = self.cleaned_data.get("local_root", "").strip()
+        if value and not LOCAL_ROOT_RE.fullmatch(value):
+            raise forms.ValidationError("شناسهٔ ریشه باید فقط از حروف، عدد، نقطه، خط تیره و زیرخط ساخته شود.")
+        return value
+
+    def clean_local_path(self):
+        value = self.cleaned_data.get("local_path", "").strip()
+        if not value:
+            return ""
+        try:
+            return normalize_local_path(value)
+        except ValueError as exc:
+            raise forms.ValidationError(str(exc)) from exc
+
+    def clean_machine_label(self):
+        value = self.cleaned_data.get("machine_label", "").strip()
+        if any(ord(char) < 32 for char in value):
+            raise forms.ValidationError("نام دستگاه نباید نویسهٔ کنترلی داشته باشد.")
+        return value
+
+    def clean_sha256(self):
+        value = self.cleaned_data.get("sha256", "").strip().lower()
+        if value and not SHA256_RE.fullmatch(value):
+            raise forms.ValidationError("SHA-256 باید ۶۴ رقم هگزادسیمال باشد.")
+        return value
 
     def clean(self):
         values = super().clean()
@@ -422,6 +471,19 @@ class ArtifactForm(forms.Form):
         target = values.get("target")
         finding = values.get("finding")
         document = values.get("document")
+        storage_mode = values.get("storage_mode")
+        if storage_mode == EvidenceArtifact.StorageMode.LOCAL:
+            if values.get("file") is not None:
+                self.add_error("file", "برای ارجاع محلی، فایل را آپلود نکن.")
+            for field in ("local_root", "local_path", "machine_label", "sha256", "size_bytes"):
+                if values.get(field) in (None, ""):
+                    self.add_error(field, "برای ارجاع محلی این فیلد لازم است.")
+        elif storage_mode == EvidenceArtifact.StorageMode.UPLOAD:
+            if values.get("file") is None:
+                self.add_error("file", "برای بارگذاری خصوصی، یک فایل انتخاب کن.")
+            for field in ("local_root", "local_path", "machine_label", "sha256", "size_bytes"):
+                if values.get(field) not in (None, ""):
+                    self.add_error(field, "این فیلدها فقط برای ارجاع محلی هستند.")
         if finding is not None:
             if engagement is None:
                 values["engagement"] = engagement = finding.engagement
