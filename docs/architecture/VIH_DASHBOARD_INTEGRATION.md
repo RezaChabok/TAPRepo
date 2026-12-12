@@ -144,3 +144,11 @@ python manage.py migrate
 dashboard registry، صفحات داخلی، endpointهای نسخه‌دار با JWT، و آداپتر فقط
 برای دادهٔ همان پروژه. اتصال‌های cross-project باید از شناسه‌های خارجی و API
 استفاده کنند؛ foreign key بین دیتابیس‌های جدا تعریف نمی‌شود.
+
+برای ثبت Targetهای Pentest، ارزیابی‌های مجاز، یافته‌های تأییدشده، Knowledge و جست‌وجوی scoped،
+مهارت جداگانهٔ
+`integrations/hermes/skills/taprepo-agent/SKILL.md` و کلاینت
+`integrations/agent-tools/taprepo_agent.py` را استفاده کنید. این مهارت
+یافته‌ها را خودکار به متدولوژی منتشر نمی‌کند؛ تغییر متدولوژی از مسیر proposal
+مستند VIH و بازبینی انسانی می‌گذرد. قرارداد و رفتار retry در
+`docs/architecture/AGENT_DATA_SYNC.md` توضیح داده شده است.

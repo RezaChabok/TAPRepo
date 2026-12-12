@@ -125,10 +125,15 @@ class WorkspaceKnowledgeViewSet(
         )
         engagement_id = self.request.query_params.get("engagement")
         target_id = self.request.query_params.get("target")
+        include_all_scopes = self.request.query_params.get("include_all_scopes", "").lower() in {
+            "1",
+            "true",
+            "yes",
+        }
         if engagement_id:
             engagement = get_object_or_404(Engagement, pk=engagement_id, workspace=workspace)
             queryset = queryset.filter(Q(engagement__isnull=True) | Q(engagement=engagement))
-        else:
+        elif not include_all_scopes:
             queryset = queryset.filter(engagement__isnull=True)
         if target_id:
             target = get_object_or_404(Target, pk=target_id, workspace=workspace)
@@ -137,11 +142,14 @@ class WorkspaceKnowledgeViewSet(
             ).exists():
                 raise ValidationError({"target": "The target is not linked to this engagement."})
             queryset = queryset.filter(Q(target__isnull=True) | Q(target=target))
-        elif not engagement_id:
+        elif not engagement_id and not include_all_scopes:
             queryset = queryset.filter(target__isnull=True)
         source_type = self.request.query_params.get("source_type")
         if source_type:
             queryset = queryset.filter(source_type=source_type)
+        source_label_prefix = self.request.query_params.get("source_label_prefix", "")
+        if source_label_prefix:
+            queryset = queryset.filter(source_label__startswith=source_label_prefix[:512])
         return queryset.order_by("-updated_at", "-id")
 
     def get_serializer_class(self):
