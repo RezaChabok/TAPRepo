@@ -297,7 +297,7 @@ def main(argv=None):
                 workspace=args.workspace,
             )
         elif args.command == "proposals":
-            query = urlencode({"status": args.status, "limit": 100})
+            query = urlencode({"status": args.status, "limit": 10})
             result = _json_request(
                 f"{base}/api/v1/vih/methodology-proposals/?{query}",
                 token=token,

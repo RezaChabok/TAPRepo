@@ -2,7 +2,7 @@ from django.http import FileResponse
 from django.db import transaction
 from rest_framework import mixins, viewsets
 from rest_framework.decorators import action
-from rest_framework.exceptions import ValidationError
+from rest_framework.exceptions import NotFound, ValidationError
 from rest_framework.parsers import FormParser, JSONParser, MultiPartParser
 from rest_framework.permissions import IsAuthenticated
 from rest_framework.response import Response
@@ -137,6 +137,7 @@ class EvidenceArtifactViewSet(
     mixins.ListModelMixin,
     mixins.RetrieveModelMixin,
     mixins.CreateModelMixin,
+    mixins.UpdateModelMixin,
     WorkspaceScopedMixin,
     viewsets.GenericViewSet,
 ):
@@ -154,6 +155,45 @@ class EvidenceArtifactViewSet(
                 filter_name = f"{field}_id" if field in {"engagement", "target", "finding", "document"} else field
                 queryset = queryset.filter(**{filter_name: value})
         return queryset
+
+    @action(detail=False, methods=("post",), url_path="bulk-associate")
+    @transaction.atomic
+    def bulk_associate(self, request):
+        items = request.data.get("items") if isinstance(request.data, dict) else None
+        if not isinstance(items, list) or not items:
+            raise ValidationError({"items": "Provide a non-empty array of artifact associations."})
+        if len(items) > 20:
+            raise ValidationError({"items": "Submit at most 20 artifact associations per request."})
+
+        updated = []
+        errors = []
+        for index, item in enumerate(items):
+            artifact_id = item.get("id") if isinstance(item, dict) else None
+            try:
+                if not isinstance(item, dict):
+                    raise ValidationError("Item must be an object.")
+                if artifact_id is None:
+                    raise ValidationError("Item is missing id.")
+                fields = {key: item[key] for key in ("engagement", "target") if key in item}
+                if not fields:
+                    raise ValidationError("Item must include engagement or target.")
+
+                artifact = self.get_queryset().filter(pk=artifact_id).first()
+                if artifact is None:
+                    raise NotFound("Artifact was not found in the selected workspace.")
+                serializer = self.get_serializer(artifact, data=fields, partial=True)
+                serializer.is_valid(raise_exception=True)
+                saved = serializer.save()
+                updated.append(
+                    {
+                        "id": saved.pk,
+                        "engagement": saved.engagement_id,
+                        "target": saved.target_id,
+                    }
+                )
+            except (NotFound, ValidationError) as exc:
+                errors.append({"index": index, "id": artifact_id, "detail": exc.detail})
+        return Response({"updated": len(updated), "items": updated, "errors": errors})
 
     def perform_create(self, serializer):
         artifact = None

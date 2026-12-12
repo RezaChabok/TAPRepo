@@ -376,40 +376,57 @@ class EvidenceArtifactSerializer(serializers.ModelSerializer):
         return value
 
     def validate(self, attrs):
-        storage_mode = attrs.get("storage_mode", EvidenceArtifact.StorageMode.UPLOAD)
+        instance = self.instance
+        storage_mode = attrs.get(
+            "storage_mode",
+            getattr(instance, "storage_mode", EvidenceArtifact.StorageMode.UPLOAD),
+        )
         uploaded = attrs.get("file")
-        local_root = attrs.get("local_root", "").strip()
-        local_path = attrs.get("local_path", "").strip()
-        machine_label = attrs.get("machine_label", "").strip()
+        if instance is not None and storage_mode != instance.storage_mode:
+            raise serializers.ValidationError({"storage_mode": "Artifact storage mode cannot be changed after creation."})
+        if instance is not None and uploaded is not None:
+            raise serializers.ValidationError({"file": "Existing artifact contents are immutable; create a new artifact instead."})
+        local_root = attrs.get("local_root", getattr(instance, "local_root", "")).strip()
+        local_path = attrs.get("local_path", getattr(instance, "local_path", "")).strip()
+        machine_label = attrs.get("machine_label", getattr(instance, "machine_label", "")).strip()
 
         if storage_mode == EvidenceArtifact.StorageMode.LOCAL:
             if uploaded is not None:
                 raise serializers.ValidationError({"file": "Local references do not upload file contents."})
+            sha256 = attrs.get("sha256", getattr(instance, "sha256", ""))
+            size_bytes = attrs.get("size_bytes", getattr(instance, "size_bytes", None))
             missing = [
                 field
                 for field, value in (
                     ("local_root", local_root),
                     ("local_path", local_path),
                     ("machine_label", machine_label),
-                    ("sha256", attrs.get("sha256", "")),
-                    ("size_bytes", attrs.get("size_bytes")),
+                    ("sha256", sha256),
+                    ("size_bytes", size_bytes),
                 )
                 if value in ("", None)
             ]
             if missing:
                 raise serializers.ValidationError({field: "This field is required for a local reference." for field in missing})
-            if not attrs.get("sha256") or not SHA256_RE.fullmatch(attrs["sha256"]):
+            if not sha256 or not SHA256_RE.fullmatch(sha256):
                 raise serializers.ValidationError({"sha256": "Enter a 64-character SHA-256 digest."})
-            original_filename = attrs.get("original_filename", "").strip()
+            original_filename = attrs.get(
+                "original_filename", getattr(instance, "original_filename", "")
+            ).strip()
             if not original_filename:
-                attrs["original_filename"] = PurePosixPath(local_path).name
-            if not attrs.get("title", "").strip():
-                attrs["title"] = attrs["original_filename"]
+                original_filename = PurePosixPath(local_path).name
+                if instance is None or "original_filename" in attrs:
+                    attrs["original_filename"] = original_filename
+            if (
+                not attrs.get("title", getattr(instance, "title", "")).strip()
+                and (instance is None or "title" in attrs)
+            ):
+                attrs["title"] = original_filename
             attrs["local_root"] = local_root
             attrs["local_path"] = local_path
             attrs["machine_label"] = machine_label
         else:
-            if uploaded is None:
+            if uploaded is None and instance is None:
                 raise serializers.ValidationError({"file": "A file is required for a private upload."})
             if any(
                 attrs.get(field) not in ("", None)
@@ -417,10 +434,16 @@ class EvidenceArtifactSerializer(serializers.ModelSerializer):
             ):
                 raise serializers.ValidationError({"local_path": "Local path metadata is only valid for local references."})
 
-        finding = attrs.get("finding")
-        document = attrs.get("document")
-        engagement = attrs.get("engagement", getattr(finding, "engagement", None))
-        target = attrs.get("target", getattr(finding, "primary_target", None))
+        finding = attrs.get("finding", getattr(instance, "finding", None))
+        document = attrs.get("document", getattr(instance, "document", None))
+        engagement = attrs.get(
+            "engagement",
+            getattr(instance, "engagement", getattr(finding, "engagement", None)),
+        )
+        target = attrs.get(
+            "target",
+            getattr(instance, "target", getattr(finding, "primary_target", None)),
+        )
         if finding is not None:
             if engagement is None:
                 attrs["engagement"] = engagement = finding.engagement
