@@ -38,6 +38,7 @@ from .forms import (
     TargetForm,
 )
 from .registry import get_dashboard_modules
+from .rendering import render_dashboard_markdown
 from VihIntegration.repository import (
     PAGE_SIZE as VIH_PAGE_SIZE,
     VihInvalidQuery,
@@ -433,6 +434,7 @@ def module_detail(request, module, pk):
     obj = get_object_or_404(_queryset(module, workspace), pk=pk)
     fields, sections, actions = [], [], []
     body = ""
+    body_preformatted = False
     detail = _item_for(module, obj)
 
     if module == "engagements":
@@ -600,6 +602,7 @@ def module_detail(request, module, pk):
             _field("زمان", _when(obj.created_at)),
         ]
         body = json.dumps(obj.details, ensure_ascii=False, indent=2) if obj.details else ""
+        body_preformatted = True
 
     context.update({
         "module": descriptor,
@@ -613,6 +616,8 @@ def module_detail(request, module, pk):
         "sections": sections,
         "actions": actions,
         "body": body,
+        "body_html": render_dashboard_markdown(body) if not body_preformatted else "",
+        "body_preformatted": body_preformatted,
     })
     return render(request, "dashboard/detail.html", context)
 
