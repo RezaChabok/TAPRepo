@@ -28,7 +28,9 @@
   {% if body %}
     <section class="detail-surface" aria-labelledby="detail-body-title">
       <div class="surface-heading"><span class="surface-heading-icon" aria-hidden="true">≡</span><h2 id="detail-body-title">شرح و یادداشت</h2></div>
-      <div class="detail-body">{{ body|linebreaksbr }}</div>
+      <div class="detail-body{% if body_preformatted %} detail-body-preformatted{% else %} markdown-body{% endif %}"{% if not body_preformatted %} dir="auto"{% endif %}>
+        {% if body_preformatted %}<pre>{{ body }}</pre>{% else %}{{ body_html }}{% endif %}
+      </div>
     </section>
   {% endif %}
 
