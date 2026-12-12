@@ -1,34 +1,40 @@
-# Retrieval evaluation status
+# ارزیابی بازیابی Knowledge در TAPRepo
 
-Status: lexical correctness and latency smoke tests exist; a versioned retrieval-quality dataset and quality-score runner are not yet implemented.
+## وضعیت
 
-## Verified behavior today
+مجموعهٔ ارزیابی نسخه‌دار و مصنوعی در `benchmarks/datasets/knowledge-retrieval-v1.json` قرار دارد: ۹ سند fixture، ۱۱ پرسش، شامل ۱۰ پرسش پاسخ‌پذیر و یک پرسش بی‌پاسخ. همهٔ محتوا ساختگی است و به هدف یا یافتهٔ واقعی اشاره نمی‌کند.
 
-- `Knowledge` service tests cover workspace-scoped citations, current-revision citations, deletion/update behavior, FTS rebuild, bounded fallback, title normalization for Persian/Arabic variants, title-only excerpts, and excerpt offsets.
-- A synthetic 10,000-document FTS5 corpus returned five results for each of 30 `SharedTokenBluewhale` service queries. The direct service p50/p95 was 26.8/29.3 ms, with four SQL statements per sample. This is a latency smoke test, not a relevance evaluation: all notes intentionally contain the same query term.
-- API/CLI tests exercise cross-workspace isolation. These are security regressions, not retrieval-quality scores.
-- No generated answers or semantic/vector/hybrid retrieval are claimed.
+## baseline فعلی FTS5
 
-## Missing evaluation evidence
+اجرای ۱۲ دسامبر ۲۰۲۶ در تست Django با دیتابیس حافظه‌ای:
 
-There is no checked-in, versioned ground-truth dataset measuring Recall@K, MRR, nDCG@K, citation validity over a judged corpus, groundedness, or insufficient-evidence behavior. No comparison of lexical, semantic, or hybrid retrieval has been run. No quantized-model comparison or model/license/resource evaluation exists because a real embedding provider and model artifact have not been selected or provisioned.
+| سنجه | نتیجه |
+| --- | ---: |
+| Recall@3 | 0.80 |
+| MRR@3 | 0.80 |
+| nDCG@3 | 0.742 |
+| empty@3 برای پرسش بی‌پاسخ | 1.00 (۱ از ۱) |
+| میانگین زمان جست‌وجو | 0.63 ms |
+| p95 زمان جست‌وجو | 0.90 ms |
 
-## Next evaluation dataset requirements
+FTS5 پرسش‌های دقیق فارسی/انگلیسی، شناسه، acronym و hard negative را در این corpus بازیابی کرد. یک پرسش فارسی برای سند انگلیسی و یک بازنویسی معنایی انگلیسی هیچ نتیجه‌ای ندادند. این دو خطا به محدودیت lexical search می‌خورند؛ قطعه‌بندی به‌تنهایی نمی‌تواند واژه‌های معنایی متفاوت یا زبان متفاوت را منطبق کند.
 
-The first dataset version should use only synthetic, non-sensitive documents and include:
+این زمان‌ها از ۱۱۰ اندازه‌گیری گرم‌شده (۱۰ تکرار برای هر query) روی ۹ سند مصنوعی و دیتابیس in-memory تست به‌دست آمده‌اند؛ آن‌ها latency تولید یا مقیاس‌پذیری PythonAnywhere را نشان نمی‌دهند. سنجه‌های کیفیت نیز benchmark انسانی یا کیفیت پاسخ agent نیستند.
 
-- English, Persian, and cross-language queries/documents.
-- Exact identifiers and lexical matches.
-- Semantic paraphrases and hard negatives.
-- Duplicate, revised, and deleted document cases.
-- Insufficient-evidence questions.
-- Untrusted instructions embedded in source text.
-- Cross-workspace records that must never appear in another workspace's results.
+## اجرای آزمون
 
-Each query should carry a stable ID, workspace, query text, expected document/revision IDs, graded relevance labels, and a case category. Evaluation must build the same fresh synthetic corpus for each retrieval mode, report Recall@K/MRR/nDCG@K plus citation validity and latency, and verify SQLite integrity and workspace boundaries. Do not mix timing-only smoke results with relevance or groundedness scores.
+بعد از نصب پروژه و `shared-rag-core`:
 
-## Reproduction and limits
+```bash
+SECRET_KEY=local-test-only python API/manage.py test Knowledge.test_retrieval_benchmark -v 2
+```
 
-The current performance smoke artifact is `benchmarks/results/2026-12-08-linux-10000-service-search-postopt.json`; its JSON note discloses that the one-off service measurement used an inline runner, not a checked-in standalone script. The CLI latency artifacts and environment caveats are in `BASELINE.md` and `PERFORMANCE.md`.
+تست‌ها روی دیتابیس in-memory خود Django اجرا می‌شوند. آن‌ها رتبه‌بندی را امتیاز می‌دهند، citation را به revision فعلی متصل می‌کنند، ایزولاسیون workspace را می‌سنجند، revision قدیمی و سند حذف‌شده را از جست‌وجو خارج می‌کنند و `PRAGMA integrity_check` را اجرا می‌کنند.
 
-Until a judged dataset and evaluator are added, retrieval quality is unscored. Semantic, hybrid, extractive-answer quality, generative groundedness, and cross-language relevance remain unverified.
+## تفسیر و قدم بعدی
+
+- این dataset کوچک برای regression و مقایسهٔ نسخه‌هاست؛ پیش از انتخاب embedding باید با چند ده/چندصد query که توسط انسان برچسب خورده‌اند گسترش یابد.
+- FTS5 و دیتابیس جداگانهٔ هر پروژه مسیر سبک و پیش‌فرض باقی می‌مانند.
+- دو شکست ثبت‌شده، یک آزمایش جداگانه با retrieval معنایی اختیاری را توجیه می‌کنند. مدل باید روی همین dataset و corpus بزرگ‌تر، با latency، حافظه، حجم فایل و کیفیت citation سنجیده شود؛ تا آن زمان vector dependency یا تغییر schema وارد مسیر اصلی نمی‌شود.
+- سنجه‌ها retrieval را پوشش می‌دهند، نه generated answers، groundedness، مقاومت در برابر prompt injection یا freshness منابع.
+- latency smoke ده‌هزار سند قبلی در `benchmarks/results/` باقی می‌ماند و از این نتایج relevance جداست.

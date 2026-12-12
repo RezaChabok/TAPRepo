@@ -20,7 +20,7 @@ dependencies = [
   "PyYAML==6.0.3",
   "python-decouple==3.8",
   "SQLAlchemy==2.0.59",
-  "shared-rag-core @ git+https://github.com/RezaChabok/shared-rag-core.git@v0.1.0",
+  "shared-rag-core @ git+https://github.com/RezaChabok/shared-rag-core.git@v0.1.1",
   "uritemplate==4.2.0",
 ]
 
