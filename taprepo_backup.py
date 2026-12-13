@@ -231,13 +231,25 @@ def _artifact_rows(connection):
         }
         if "Target_evidenceartifact" not in tables:
             return {}
+        columns = {
+            row[1]
+            for row in connection.execute("PRAGMA table_info(Target_evidenceartifact)")
+        }
+        mode_column = "storage_mode" if "storage_mode" in columns else "'upload'"
         rows = connection.execute(
-            "SELECT file, sha256, size_bytes FROM Target_evidenceartifact ORDER BY id"
+            f"SELECT file, sha256, size_bytes, {mode_column} "
+            "FROM Target_evidenceartifact ORDER BY id"
         ).fetchall()
     except sqlite3.DatabaseError as exc:
         raise BackupError("The artifact table could not be read from this TAPRepo database.") from exc
     result = {}
-    for name, digest, size in rows:
+    for name, digest, size, mode in rows:
+        if mode == "local":
+            if name not in ("", None):
+                raise BackupError("A local artifact reference has a private storage name.")
+            continue
+        if mode != "upload":
+            raise BackupError("An artifact has an unknown storage mode.")
         if not isinstance(name, str) or not ARTIFACT_NAME_PATTERN.fullmatch(name):
             raise BackupError("An artifact has an invalid private storage name.")
         if name in result or not isinstance(digest, str) or not re.fullmatch(r"[0-9a-f]{64}", digest):
@@ -336,16 +348,17 @@ def backup_database(source_path: Path, output_path: Path) -> dict:
         db_temp = _new_temp(output_path)
         manifest_temp = _new_temp(manifest_path)
         source_connection = _readonly_connection(source_path)
-        source_manifest = _verify_connection(source_connection)
-        artifact_entries = _artifact_rows(source_connection)
-        artifact_archive_path = _validate_new_path(artifact_archive_path)
-        archive_digest = None
-        if artifact_entries:
-            artifact_temp, archive_digest, _ = _build_artifact_archive(
-                source_connection, artifact_archive_path
-            )
+        _verify_connection(source_connection)
         _backup_sqlite(source_connection, db_temp)
         verified = verify_database(db_temp)
+        with closing(_readonly_connection(db_temp)) as snapshot_connection:
+            artifact_entries = _artifact_rows(snapshot_connection)
+            artifact_archive_path = _validate_new_path(artifact_archive_path)
+            archive_digest = None
+            if artifact_entries:
+                artifact_temp, archive_digest, _ = _build_artifact_archive(
+                    snapshot_connection, artifact_archive_path
+                )
         manifest = {
             "application": "TAPRepo",
             "format_version": 1,
@@ -378,7 +391,7 @@ def backup_database(source_path: Path, output_path: Path) -> dict:
             "artifacts": str(artifact_archive_path) if published_artifact_archive else None,
             "artifact_count": len(artifact_entries),
             "integrity": verified["integrity"],
-            "migrations": len(source_manifest["migrations"]),
+            "migrations": len(verified["migrations"]),
         }
     except Exception:
         if published_manifest:

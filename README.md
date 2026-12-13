@@ -40,7 +40,7 @@ engagements; scope status and findings belong to a specific engagement.
 
 The knowledge retrieval layer shares lightweight RAG primitives with VIH. See [the shared RAG core guide](docs/architecture/SHARED_RAG_CORE.md) for the adapter contract and adding another project.
 
-For the constrained PythonAnywhere Free demo deployment, see the [Persian deployment guide](docs/deployment/PYTHONANYWHERE_FREE_FA.md). Python 3.10 is past upstream security support, so keep that host limited to public threat-intelligence data.
+For PythonAnywhere Free deployment, see the [Persian deployment guide](docs/deployment/PYTHONANYWHERE_FREE_FA.md). Use a supported Python runtime and keep complete off-site backups before storing private assessment data.
 
 ## 🔒 Security Features
 

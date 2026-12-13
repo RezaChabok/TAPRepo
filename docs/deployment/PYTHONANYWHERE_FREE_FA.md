@@ -14,12 +14,14 @@
 
 ## محدودیت حساب رایگان
 
-این حساب در حال حاضر Python 3.10 دارد و به system image تازه‌تر ارتقا ندارد.
-Python 3.10 از ۱ اکتبر ۲۰۲۶ از پشتیبانی امنیتی upstream خارج شده است. این
-استقرار را برای نمایش، آزمایش، API و دادهٔ عمومی threat intelligence نگه دار؛
-اطلاعات تارگت مشتری، توکن/کوکی، گزارش، PoC خصوصی یا فایل شواهد ارزیابی واقعی را
-روی حساب رایگان قرار نده. برای دادهٔ ارزیابی واقعی، سرور تحت کنترل خودت یا
-میزبان دارای runtime پشتیبانی‌شده و پشتیبان‌گیری مناسب انتخاب کن.
+استقرار فعلی روی system image قدیمی `haggis` و Python 3.10 است. Python 3.10 از
+۱ اکتبر ۲۰۲۶ از پشتیبانی امنیتی upstream خارج شده است. پنل Account → System
+Image گزینهٔ `innit` را نیز ارائه می‌کند که Python 3.13 دارد. ارتقای تصویر
+سیستم و نسخهٔ Python باید پس از تهیهٔ بکاپ کامل، ساخت virtualenv تازه و اجرای
+تست‌ها انجام شود؛ virtualenv قدیمی ممکن است بعد از تغییر تصویر از کار بیفتد.
+تا پیش از مهاجرت به runtime پشتیبانی‌شده و پشتیبان‌گیری منظم خارج از هاست، دادهٔ
+خصوصی ارزیابی را روی این استقرار نگه ندار. برای داده‌های حساس، میزبان تحت
+کنترل خودت یا هاست دارای runtime پشتیبانی‌شده و بکاپ کامل مناسب‌تر است.
 
 PythonAnywhere Free یک وب‌اپ و فضای دیسک محدود دارد؛ SQLite/FTS5 ساده‌ترین
 گزینه برای این نسخه است. MySQL صفحهٔ دیتابیس برای این طراحی لازم نیست و
@@ -36,12 +38,13 @@ cd /home/TAPRepo/TAPRepo
 git pull --ff-only origin main
 python3.10 -m venv /home/TAPRepo/venvs/taprepo
 source /home/TAPRepo/venvs/taprepo/bin/activate
-python -m pip install --upgrade pip --index-url https://mirror.abrha.net/repository/pypi/simple
-python -m pip install -r requirements.txt --index-url https://mirror.abrha.net/repository/pypi/simple
+python -m pip install --upgrade pip
+python -m pip install -r requirements.txt
 ```
 
-وابستگی `shared-rag-core` از tag عمومی GitHub نصب می‌شود؛ mirror فقط بسته‌های
-PyPI را فراهم می‌کند.
+وابستگی `shared-rag-core` از tag عمومی GitHub نصب می‌شود. از میرور پارس‌پک فقط
+روی محیطی با IP ایران استفاده کن؛ PythonAnywhere و GitHub Actions به آن نیاز
+ندارند.
 
 مسیر دادهٔ تازه و خصوصی بساز:
 
@@ -83,8 +86,8 @@ cd /home/TAPRepo/TAPRepo/API
 
 ## تنظیم Web tab
 
-در PythonAnywhere، وب‌اپ موجود را روی Python 3.10 نگه دار و این مسیرها را
-تنظیم کن:
+در PythonAnywhere، پیش از ارتقای کنترل‌شدهٔ runtime، مسیرهای وب‌اپ موجود را
+به این صورت تنظیم کن:
 
 - Source code و working directory: `/home/TAPRepo/TAPRepo/API`
 - Virtualenv: `/home/TAPRepo/venvs/taprepo`

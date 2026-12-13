@@ -1,8 +1,11 @@
 import importlib
+import hashlib
+import json
 import os
 import sqlite3
 import tempfile
 import unittest
+import zipfile
 from contextlib import closing
 from pathlib import Path
 from types import SimpleNamespace
@@ -227,6 +230,63 @@ class SQLiteInputSafetyTests(unittest.TestCase):
         with self.assertRaises(api.BackupError):
             api.restore_database(backup, output)
         self.assertEqual(output.read_bytes(), original_output)
+
+    def test_backup_restores_uploads_and_keeps_local_references_as_metadata(self):
+        source = self.root / "artifact-source.sqlite3"
+        backup = self.root / "artifact-backup.sqlite3"
+        output = self.root / "artifact-restored.sqlite3"
+        artifact_root = self.root / "artifacts"
+        artifact_root.mkdir(mode=0o700)
+        private_name = "a" * 32
+        private_content = b"private evidence"
+        private_file = artifact_root / private_name
+        private_file.write_bytes(private_content)
+        private_file.chmod(0o600)
+        self._make_v2_backup_database(source, ["example.test"])
+        with closing(sqlite3.connect(source)) as connection:
+            connection.execute("""
+                CREATE TABLE Target_evidenceartifact (
+                    id INTEGER PRIMARY KEY, file TEXT, sha256 TEXT,
+                    size_bytes INTEGER, storage_mode TEXT, local_path TEXT
+                )
+            """)
+            connection.executemany(
+                "INSERT INTO Target_evidenceartifact "
+                "(file, sha256, size_bytes, storage_mode, local_path) VALUES (?, ?, ?, ?, ?)",
+                [
+                    (
+                        private_name,
+                        hashlib.sha256(private_content).hexdigest(),
+                        len(private_content),
+                        "upload",
+                        "",
+                    ),
+                    ("", "b" * 64, 2_000_000_000, "local", "archive/large.zip"),
+                ],
+            )
+            connection.commit()
+
+        api = importlib.import_module("taprepo_backup")
+        with patch.dict(os.environ, {"TAPREPO_ARTIFACT_ROOT": str(artifact_root)}):
+            result = api.backup_database(source, backup)
+            self.assertEqual(result["artifact_count"], 1)
+            manifest = json.loads(Path(f"{backup}.manifest.json").read_text())
+            self.assertEqual(manifest["artifacts"]["count"], 1)
+            with zipfile.ZipFile(Path(f"{backup}.artifacts.zip")) as archive:
+                self.assertEqual(archive.namelist(), [private_name])
+                self.assertEqual(archive.read(private_name), private_content)
+            self.assertEqual(api.restore_database(backup, None, dry_run=True)["status"], "valid")
+            private_file.unlink()
+            self.assertEqual(api.restore_database(backup, output)["status"], "restored")
+
+        self.assertEqual(private_file.read_bytes(), private_content)
+        with closing(sqlite3.connect(output)) as connection:
+            self.assertEqual(
+                connection.execute(
+                    "SELECT storage_mode, local_path FROM Target_evidenceartifact ORDER BY id"
+                ).fetchall(),
+                [("upload", ""), ("local", "archive/large.zip")],
+            )
 
     def test_restore_cleans_temporary_output_after_copy_failure(self):
         source = self.root / "restore-failure-source.sqlite3"
