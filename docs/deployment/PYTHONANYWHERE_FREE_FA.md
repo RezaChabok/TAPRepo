@@ -130,3 +130,11 @@ Sync state فقط بعد از موفقیت همهٔ batchها در Actions cache
 جزئیات API و جریان پیشنهاد متدولوژی در
 [`VIH_DASHBOARD_INTEGRATION.md`](../architecture/VIH_DASHBOARD_INTEGRATION.md)
 است.
+
+برای اتصال native MCP در Hermes، MCP Server را به‌صورت یک subprocess محلی با
+`stdio` روی لپ‌تاپ اجرا کن؛ آن را داخل virtualenv وب‌اپ PythonAnywhere نصب نکن.
+این آداپتر از APIهای HTTPS بالا استفاده می‌کند و مدل و ایندکس محلی روی لپ‌تاپ
+می‌مانند. endpoint خروجی VIH یک تغییر عادی Django است؛ پس از انتشار کد و reload
+وب‌اپ موجود در دسترس می‌شود. وب‌اپ دوم یا ASGI لازم نیست. راهنمای نصب جداگانه در
+[`integrations/mcp-server/README.md`](../../integrations/mcp-server/README.md)
+است.

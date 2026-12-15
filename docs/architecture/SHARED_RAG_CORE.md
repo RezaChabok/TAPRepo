@@ -23,6 +23,11 @@ VIH نیز همین نسخهٔ ثابت را از `requirements.txt` می‌گی
 - اگر dense backend فعال شود، core نتایج lexical و dense را با RRF ادغام می‌کند؛ امتیازهای خام دو موتور با هم جمع نمی‌شوند.
 - مدل embedding، reranker یا vector DB تا زمانی که روی corpus و پرسش‌های واقعی برتری و هزینه‌اش اندازه‌گیری نشده، وابستگی اجباری نیست.
 
+استثنای فعلی، adapter اختیاری VIH در MCP است: semantic/hybrid روی لپ‌تاپ
+اجرا می‌شود و API مرکزی فقط قطعه‌های authenticated و citationدار را صادر
+می‌کند. این adapter، انتخاب lexical هسته و مسیر عمومی Knowledge را تغییر
+نمی‌دهد؛ جزئیات در [ADR-0004](ADR-0004-local-vih-semantic-retrieval.md) است.
+
 ## قرارداد adapter
 
 adapter باید برای هر نتیجه `id` پایدار، `namespace` پروژه، citation به منبع اصلی و رتبهٔ موتور خودش را برگرداند. فیلتر workspace/مجوز باید پیش از بازگشت نتایج اعمال شود. هر پروژه همچنان مالک schema و پایگاه‌دادهٔ خودش است.
