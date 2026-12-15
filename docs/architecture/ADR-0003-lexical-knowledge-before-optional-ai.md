@@ -27,3 +27,11 @@ Implement workspace-scoped Documents and immutable revisions, bounded plain-text
 ## Evidence
 
 Knowledge tests cover size/query bounds, workspace-scoped citations, revision replacement, deletion, FTS rebuild, Persian character normalization, and bounded fallback. Local CLI tests exercise document lifecycle, search, import/export, and restored-database search. Optional AI libraries and models were not installed or exercised in this milestone.
+
+## Scope clarification — 2026-12-15
+
+This decision applies to general workspace Knowledge retrieval. The separate
+VIH threat-intelligence adapter now has an optional local semantic/hybrid
+provider described in [ADR-0004](ADR-0004-local-vih-semantic-retrieval.md). It
+does not add an embedding dependency or model to TAPRepo's base package or
+PythonAnywhere deployment.

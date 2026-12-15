@@ -62,3 +62,32 @@ class VihRAGResponseSerializer(serializers.Serializer):
     query = serializers.CharField()
     count = serializers.IntegerField()
     results = VihRAGHitSerializer(many=True)
+
+
+class VihRAGExportChunkSerializer(serializers.Serializer):
+    chunk_id = serializers.CharField()
+    chunker_version = serializers.CharField()
+    ordinal = serializers.IntegerField()
+    char_start = serializers.IntegerField()
+    char_end = serializers.IntegerField()
+    text = serializers.CharField()
+
+
+class VihRAGExportArticleSerializer(serializers.Serializer):
+    article_id = serializers.CharField()
+    record_sha256 = serializers.CharField()
+    chunker_version = serializers.CharField()
+    title = serializers.CharField()
+    source = serializers.CharField()
+    url = serializers.URLField(max_length=2048)
+    published_at = serializers.CharField(allow_blank=True)
+    updated_at = serializers.DateTimeField()
+    chunks = VihRAGExportChunkSerializer(many=True)
+
+
+class VihRAGExportPageSerializer(serializers.Serializer):
+    result_count = serializers.IntegerField()
+    limit = serializers.IntegerField()
+    exported_at = serializers.DateTimeField()
+    next_cursor = serializers.CharField(allow_null=True)
+    results = VihRAGExportArticleSerializer(many=True)

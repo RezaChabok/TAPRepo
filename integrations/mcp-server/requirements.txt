@@ -1,0 +1,2 @@
+# Install into a local Python 3.11+ virtualenv, never into PythonAnywhere's webapp venv.
+mcp>=2,<3

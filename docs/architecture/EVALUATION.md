@@ -35,6 +35,7 @@ SECRET_KEY=local-test-only python API/manage.py test Knowledge.test_retrieval_be
 
 - این dataset کوچک برای regression و مقایسهٔ نسخه‌هاست؛ پیش از انتخاب embedding باید با چند ده/چندصد query که توسط انسان برچسب خورده‌اند گسترش یابد.
 - FTS5 و دیتابیس جداگانهٔ هر پروژه مسیر سبک و پیش‌فرض باقی می‌مانند.
-- دو شکست ثبت‌شده، یک آزمایش جداگانه با retrieval معنایی اختیاری را توجیه می‌کنند. مدل باید روی همین dataset و corpus بزرگ‌تر، با latency، حافظه، حجم فایل و کیفیت citation سنجیده شود؛ تا آن زمان vector dependency یا تغییر schema وارد مسیر اصلی نمی‌شود.
+- یک provider اختیاری و محلی برای جست‌وجوی semantic/hybrid در corpus VIH پیاده شده است؛ این کار مسیر عمومی Knowledge را تغییر نمی‌دهد و به PythonAnywhere وابستگی برداری اضافه نمی‌کند. نتایج این مدل هنوز روی dataset انسانی و corpus واقعی VIH ارزیابی نشده‌اند.
+- پیش از توصیهٔ semantic به‌عنوان مسیر بازیابی قابل اتکا، چند ده/چندصد query فارسی و انگلیسی با CVE/product paraphrase و hard negative برچسب‌گذاری شوند؛ Recall@k، MRR/nDCG، زمان سرد/گرم، حافظه و کیفیت citation در کنار FTS5 مقایسه شوند.
 - سنجه‌ها retrieval را پوشش می‌دهند، نه generated answers، groundedness، مقاومت در برابر prompt injection یا freshness منابع.
 - latency smoke ده‌هزار سند قبلی در `benchmarks/results/` باقی می‌ماند و از این نتایج relevance جداست.

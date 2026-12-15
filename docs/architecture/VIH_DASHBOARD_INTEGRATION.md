@@ -20,6 +20,9 @@
 - خواندن فید، جست‌وجوی RAG و context ایجنت با JWT فعلی Pentest Workbench
   محافظت می‌شوند. تنها writer فید، endpoint همگام‌سازی با توکن جداگانهٔ
   `VIH_INGEST_TOKEN` است؛ این توکن دسترسی JWT یا نقش dashboard ندارد.
+- semantic search در یک MCP اختیاری روی دستگاه Hermes اجرا می‌شود. مدل و
+  ایندکس برداری روی PythonAnywhere قرار نمی‌گیرند؛ هاست فقط endpoint خروجی
+  صفحه‌بندی‌شدهٔ corpus را ارائه می‌کند.
 
 ## راه‌اندازی محلی
 
@@ -76,6 +79,7 @@ workflow داده‌های تازه/تغییرکرده را در batchهای ح�
 | `GET /api/v1/vih/tweets/?q=&limit=20&offset=0` | فهرست صفحه‌بندی‌شدهٔ توییت‌ها |
 | `GET /api/v1/vih/posts/?q=&limit=20&offset=0` | فهرست صفحه‌بندی‌شدهٔ مقاله‌ها |
 | `GET /api/v1/vih/rag/search/?q=<query>&limit=5` | بازیابی lexical با citationهای VIH |
+| `GET /api/v1/vih/rag/export/?limit=2&after=...&updated_since=...` | خروجی محدود article/chunk برای ساخت یا به‌روزرسانی ایندکس معنایی محلی |
 | `GET /api/v1/vih/agent-context/?engagement=<id>&target=<id>&q=<query>` | شواهد RAG همراه محدوده و قواعد ارزیابی مجاز |
 | `GET /api/v1/vih/methodology-proposals/?status=pending` | فهرست پیشنهادهای متدولوژی در فضای کاری |
 | `POST /api/v1/vih/methodology-proposals/` | ثبت پیشنهاد مستند از طرف ایجنت |
@@ -86,6 +90,24 @@ workflow داده‌های تازه/تغییرکرده را در batchهای ح�
 ۲۰۰ نویسه و جست‌وجوی RAG حداکثر ۵۱۲ نویسه/۴۰ واژه می‌پذیرد. RAG حداکثر ۲۰
 نتیجه برمی‌گرداند. ورودی FTS با helper هستهٔ مشترک به عبارت literal تبدیل
 می‌شود و به‌عنوان syntax خام اجرا نمی‌شود.
+
+## بازیابی معنایی محلی
+
+Hermes می‌تواند با optional dependency در
+`integrations/mcp-server/requirements-semantic.txt` مدل چندزبانهٔ FastEmbed را
+فقط روی لپ‌تاپ دانلود و اجرا کند. ابزار `sync_vih_semantic_index` با JWT عادی
+حداکثر دو مقاله در هر درخواست از `rag/export/` می‌گیرد و قطعه‌های تغییرکرده را
+در SQLite محلی با دسترسی مالک ذخیره می‌کند. پیمایش با cursor ثابت article ID
+انجام می‌شود؛ sync افزایشی از `updated_at` و هم‌پوشانی زمانی استفاده می‌کند تا
+به‌روزرسانی هم‌زمان در اجرای بعدی دوباره دیده شود و watermark را از ساعت سرور
+می‌گیرد. full scan موفق، رکوردهایی را که دیگر در مبدأ نیستند از ایندکس محلی
+حذف می‌کند. هر chunk منبع به پنجره‌های tokenizer-checked با سقف ۱۱۲ token
+تقسیم می‌شود تا انتهای متن بی‌صدا حذف نشود؛ citation همان chunk اصلی می‌ماند و
+بازهٔ متن بازیابی‌شده هم برمی‌گردد. `search_vih_semantic` رتبهٔ برداری محلی و
+نتایج دقیق FTS5 سرور را با RRF ادغام می‌کند و citationهای canonical را نگه
+می‌دارد. مسیر مدل، cache مدل و دیتابیس برداری روی هاست مرکزی استفاده نمی‌شوند.
+این جست‌وجو هنوز با query set برچسب‌خورده ارزیابی نشده و ابزار اصلی FTS5 برای
+CVEهای دقیق در دسترس می‌ماند.
 
 endpoint همگام‌سازی بدون توکن معتبر `403` و برای ورودی نامعتبر `400` می‌دهد؛
 فید و RAG داده‌نشده خالی برمی‌گردند. هیچ path یا secret دیتابیس در پاسخ‌ها
