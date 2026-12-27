@@ -48,12 +48,7 @@ class StartupRegressionTests(unittest.TestCase):
             self.assertFalse(database.exists())
 
     def test_synthetic_benchmark_closes_verification_database(self):
-        scratch_parent = Path(
-            os.environ.get("TMPDIR", Path.home() / ".hermes" / "cache" / "scratch")
-        )
-        with tempfile.TemporaryDirectory(
-            prefix="taprepo-benchmark-regression-", dir=scratch_parent
-        ) as directory:
+        with tempfile.TemporaryDirectory(prefix="taprepo-benchmark-regression-") as directory:
             scratch_dir = Path(directory) / "benchmark-scratch"
             env = os.environ.copy()
             env["PYTHONWARNINGS"] = "error::ResourceWarning"

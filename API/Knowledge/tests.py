@@ -369,7 +369,7 @@ class KnowledgeServiceTests(TestCase):
         self.assertEqual([row["document_id"] for row in joiner_results], [joiner.pk])
         self.assertIn("JoinerOffsetMarker", joiner_results[0]["excerpt"])
 
-    def test_title_normalization_rebuilds_an_unversioned_existing_index(self):
+    def test_unversioned_index_requires_explicit_maintenance(self):
         document = create_document(
             workspace=self.workspace,
             title="یادداشت دسترسي كاربر",
@@ -382,6 +382,9 @@ class KnowledgeServiceTests(TestCase):
             )
             cursor.execute("DROP TABLE IF EXISTS taprepo_knowledge_fts_meta")
 
+        with self.assertRaises(SearchUnavailable):
+            search_documents(self.workspace, "دسترسی کاربر")
+        self.assertTrue(rebuild_lexical_index()["available"])
         results = search_documents(self.workspace, "دسترسی کاربر")
 
         self.assertEqual([row["document_id"] for row in results], [document.pk])

@@ -2,6 +2,7 @@
 
 from __future__ import annotations
 
+from contextlib import closing
 from datetime import datetime, timedelta, timezone
 from functools import lru_cache
 import hashlib
@@ -38,13 +39,15 @@ class VihSemanticError(RuntimeError):
     """A bounded error safe to return through an MCP tool."""
 
 
-def _index_path() -> Path:
+def _index_path(*, archive: bool = False) -> Path:
     configured = os.environ.get("TAPREPO_VIH_INDEX_PATH", "").strip()
     path = Path(configured).expanduser() if configured else (
         Path.home() / ".local" / "share" / "taprepo" / "vih-semantic.sqlite3"
     )
     if not path.is_absolute():
         raise VihSemanticError("TAPREPO_VIH_INDEX_PATH must be an absolute path.")
+    if archive:
+        path = path.with_name(path.name + ".archive")
     parent = path.parent
     try:
         parent.mkdir(mode=0o700, parents=True, exist_ok=True)
@@ -71,6 +74,48 @@ def _index_path() -> Path:
     if hasattr(os, "geteuid") and file_info.st_uid != os.geteuid():
         raise VihSemanticError("The local VIH index must be owned by this user.")
     return path
+
+
+def archive_version(record: dict[str, Any]) -> None:
+    """Commit a received version before changing the disposable index."""
+    key = (record["article_id"], record["record_sha256"], record["chunker_version"])
+    version = {name: value for name, value in record.items() if name != "updated_at"}
+    payload = json.dumps(version, ensure_ascii=False, sort_keys=True, separators=(",", ":"))
+    digest = hashlib.sha256(payload.encode("utf-8")).hexdigest()
+    with closing(sqlite3.connect(_index_path(archive=True), timeout=30)) as db, db:
+        db.execute("PRAGMA synchronous=FULL")
+        db.execute("""
+            CREATE TABLE IF NOT EXISTS versions (
+                article_id TEXT, revision TEXT, chunker TEXT,
+                payload TEXT NOT NULL, payload_sha256 TEXT NOT NULL,
+                PRIMARY KEY (article_id, revision, chunker)
+            )
+        """)
+        db.execute("INSERT OR IGNORE INTO versions VALUES (?, ?, ?, ?, ?)", (*key, payload, digest))
+        saved = db.execute(
+            "SELECT payload, payload_sha256 FROM versions WHERE article_id=? AND revision=? AND chunker=?", key
+        ).fetchone()
+        if saved != (payload, digest):
+            raise VihSemanticError("Archive already contains conflicting data for this revision.")
+
+
+def load_archived_version(article_id: str, record_sha256: str, chunker_version: str) -> dict[str, Any]:
+    """Resolve an exact archived export without FastEmbed or network access."""
+    path = _index_path(archive=True)
+    try:
+        with closing(sqlite3.connect(path.as_uri() + "?mode=ro", uri=True)) as db:
+            row = db.execute(
+                "SELECT payload, payload_sha256 FROM versions WHERE article_id=? AND revision=? AND chunker=?",
+                (article_id, record_sha256, chunker_version),
+            ).fetchone()
+    except sqlite3.Error as exc:
+        raise VihSemanticError("The local VIH archive is unavailable.") from exc
+    if row is None:
+        raise VihSemanticError("The requested version is absent from the local VIH archive.")
+    payload, digest = row
+    if hashlib.sha256(payload.encode("utf-8")).hexdigest() != digest:
+        raise VihSemanticError("Archived payload failed verification.")
+    return json.loads(payload)
 
 
 def _cache_path() -> Path:
@@ -541,6 +586,7 @@ def sync_index(api_client, *, force_full_scan: bool = False) -> dict[str, Any]:
                 changed: list[tuple[dict[str, Any], list[dict[str, Any]], str]] = []
                 for raw_record in records:
                     record, chunks = _validate_article(raw_record)
+                    archive_version(record)
                     if force_full_scan:
                         connection.execute(
                             "INSERT OR IGNORE INTO vih_sync_seen(article_id) VALUES(?)",
@@ -745,7 +791,7 @@ def semantic_search(query: str, *, limit: int = 20) -> dict[str, Any]:
                 for row in connection.execute(
                     f"""SELECT c.vector_id, c.article_id, c.chunk_id,
                                c.chunker_version, c.char_start, c.char_end,
-                               c.chunk_text, a.title, a.source, a.published_at, a.url
+                               c.chunk_text, a.title, a.source, a.published_at, a.url, a.record_sha256
                         FROM vih_index_chunks AS c
                         JOIN vih_index_articles AS a ON a.article_id=c.article_id
                         WHERE c.vector_id IN ({placeholders})""",
@@ -760,6 +806,7 @@ def semantic_search(query: str, *, limit: int = 20) -> dict[str, Any]:
                 results.append(
                     {
                         "article_id": row["article_id"],
+                        "record_sha256": row["record_sha256"],
                         "chunk_id": chunk_id,
                         "chunker_version": row["chunker_version"],
                         "citation": f"[{chunk_id}]",

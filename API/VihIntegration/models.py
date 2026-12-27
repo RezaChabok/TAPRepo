@@ -56,3 +56,34 @@ class VihArticleChunk(models.Model):
 
     def __str__(self):
         return self.chunk_id
+
+
+class VihArticleRevision(models.Model):
+    """Previous source metadata and exact chunks for resolving citations."""
+
+    article_id = models.CharField(max_length=128)
+    record_sha256 = models.CharField(max_length=64)
+    chunker_version = models.CharField(max_length=64)
+    excerpts = models.JSONField()
+
+    class Meta:
+        constraints = [
+            models.UniqueConstraint(
+                fields=("article_id", "record_sha256", "chunker_version"),
+                name="vih_revision_identity_unique",
+            )
+        ]
+
+
+class VihArticleEvent(models.Model):
+    """Receipt and ordering information for versioned VIH ingestion."""
+
+    article_id = models.CharField(max_length=128)
+    sequence = models.PositiveBigIntegerField()
+    payload_digest = models.CharField(max_length=64)
+    operation = models.CharField(max_length=8)
+
+    class Meta:
+        constraints = [
+            models.UniqueConstraint(fields=("article_id", "sequence"), name="vih_event_identity_unique")
+        ]

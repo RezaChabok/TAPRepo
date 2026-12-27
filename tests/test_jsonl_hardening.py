@@ -102,6 +102,7 @@ settings.configure(
         "Target", "Parameter", "Knowledge", "rest_framework",
     ),
     SECRET_KEY="synthetic-test-only",
+    TAPREPO_ARTIFACT_ROOT="/tmp/taprepo-unused-test-artifacts",
 )
 import django
 django.setup()
@@ -119,7 +120,7 @@ assert len(validated["types"]) == MAX_RELATIONS_PER_TARGET + 1
             "SECRET_KEY",
         ):
             env.pop(name, None)
-        env["PYTHONPATH"] = str(REPOSITORY_ROOT)
+        env["PYTHONPATH"] = os.pathsep.join((str(REPOSITORY_ROOT / "API"), str(REPOSITORY_ROOT)))
         result = subprocess.run(
             [sys.executable, "-c", script],
             cwd=REPOSITORY_ROOT,

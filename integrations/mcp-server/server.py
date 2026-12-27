@@ -718,7 +718,7 @@ def _fuse_vih_ranks(
     *,
     limit: int,
 ) -> list[dict[str, Any]]:
-    fused: dict[str, dict[str, Any]] = {}
+    fused: dict[tuple, dict[str, Any]] = {}
     for source_name, rows in (("semantic", semantic_results), ("lexical", lexical_results)):
         for rank, row in enumerate(rows, start=1):
             if not isinstance(row, dict):
@@ -726,7 +726,12 @@ def _fuse_vih_ranks(
             chunk_id = row.get("chunk_id")
             if not isinstance(chunk_id, str) or not chunk_id:
                 continue
-            hit = fused.setdefault(chunk_id, {**row, "retrieval_sources": [], "rank_fusion_score": 0.0})
+            version = row.get("record_sha256")
+            identity = (row.get("article_id"), chunk_id, version, row.get("chunker_version"),
+                        source_name if not version else None)
+            hit = fused.setdefault(identity, {**row, "retrieval_sources": [], "rank_fusion_score": 0.0})
+            if source_name in hit["retrieval_sources"]:
+                continue
             hit["rank_fusion_score"] += 1.0 / (60 + rank)
             hit["retrieval_sources"].append(source_name)
             if source_name == "semantic":
@@ -754,6 +759,17 @@ def _fuse_vih_ranks(
         fused.values(),
         key=lambda hit: (-hit["rank_fusion_score"], hit["chunk_id"]),
     )[:limit]
+
+
+@mcp.tool()
+def vih_archived_version(article_id: str, record_sha256: str, chunker_version: str) -> dict[str, Any]:
+    """Read an exact VIH version from the local archive without network access."""
+    from vih_semantic import VihSemanticError, load_archived_version
+
+    try:
+        return _scrub(load_archived_version(article_id, record_sha256, chunker_version))
+    except VihSemanticError as exc:
+        return {"error": str(exc)}
 
 
 @mcp.tool()

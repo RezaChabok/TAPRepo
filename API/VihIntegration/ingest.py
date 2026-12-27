@@ -12,7 +12,7 @@ from rag_core.chunking import WHITESPACE_CHUNKER_VERSION, chunk_text
 from rag_core.normalization import normalize_search_text
 from rag_core.retrieval import build_fts5_query
 
-from .models import VihArticle, VihArticleChunk
+from .models import VihArticle, VihArticleChunk, VihArticleEvent, VihArticleRevision
 
 
 MAX_ARTICLE_BYTES = 256 * 1024
@@ -165,12 +165,21 @@ def _insert_fts(cursor, chunk: VihArticleChunk) -> None:
 
 
 def ensure_fts_index() -> None:
-    """Create or rebuild the bounded lexical index in TAPRepo's SQLite DB."""
+    """Initialize an empty corpus and require explicit maintenance otherwise."""
+    if _index_version() == FTS_INDEX_VERSION:
+        return
+    if VihArticleChunk.objects.exists():
+        raise VihRAGStoreError("VIH index needs maintenance. Run rebuild_vih_fts.")
+    rebuild_fts_index(force=False)
+
+
+def rebuild_fts_index(*, force: bool = True) -> None:
+    """Rebuild the central index in a transaction."""
     if connection.vendor != "sqlite":
         raise VihRAGStoreError("The central VIH FTS5 index requires SQLite.")
     try:
         with transaction.atomic():
-            if _index_version() == FTS_INDEX_VERSION:
+            if not force and _index_version() == FTS_INDEX_VERSION:
                 return
             with connection.cursor() as cursor:
                 cursor.execute(f"DROP TABLE IF EXISTS {FTS_TABLE}")
@@ -202,7 +211,7 @@ def ensure_fts_index() -> None:
 
 
 @transaction.atomic
-def ingest_articles(records: list[dict]) -> dict:
+def ingest_articles(records: list[dict], *, versioned: bool = False) -> dict:
     """Idempotently insert or update a batch, keyed by VIH's stable article_id."""
     if not isinstance(records, list) or not 1 <= len(records) <= MAX_INGEST_ITEMS:
         raise ValueError(f"articles must contain between 1 and {MAX_INGEST_ITEMS} items")
@@ -219,6 +228,8 @@ def ingest_articles(records: list[dict]) -> dict:
         raise ValueError(f"batch text exceeds the {MAX_INGEST_BYTES}-byte limit")
 
     ensure_fts_index()
+    if not versioned and VihArticleEvent.objects.filter(article_id__in=seen).exists():
+        raise ValueError("versioned articles require versioned events")
     statuses = {"inserted": 0, "updated": 0, "unchanged": 0}
     for item in prepared:
         values = item["article"]
@@ -244,11 +255,8 @@ def ingest_articles(records: list[dict]) -> dict:
             )
             result_status = "inserted"
         else:
-            with connection.cursor() as cursor:
-                cursor.execute(
-                    f"DELETE FROM {FTS_TABLE} WHERE article_id = %s",
-                    [article.article_id],
-                )
+            _archive_current_revision(article)
+            _delete_article_index(article.pk)
             article.title = values["title"]
             article.source = values["source"]
             article.url = values["url"]
@@ -292,12 +300,84 @@ def ingest_articles(records: list[dict]) -> dict:
     return {"received": len(prepared), **statuses}
 
 
+def _archive_current_revision(article: VihArticle) -> None:
+    VihArticleRevision.objects.get_or_create(
+        article_id=article.pk,
+        record_sha256=article.record_sha256,
+        chunker_version=article.chunker_version,
+        defaults={"excerpts": {chunk.chunk_id: _result_from_chunk(chunk, article)
+                               for chunk in article.chunks.all()}},
+    )
+
+
+def _delete_article_index(article_id: str) -> None:
+    with connection.cursor() as cursor:
+        cursor.execute(f"DELETE FROM {FTS_TABLE} WHERE article_id = %s", [article_id])
+
+
+@transaction.atomic
+def ingest_events(events: list[dict]) -> list[str]:
+    """Accept ordered events from the one authenticated VIH publisher."""
+    if not isinstance(events, list) or not 1 <= len(events) <= MAX_INGEST_ITEMS:
+        raise ValueError("invalid event batch size")
+    results = []
+    total_bytes = 0
+    for event in events:
+        if not isinstance(event, dict):
+            raise ValueError("each event must be an object")
+        article_id = event.get("article_id")
+        sequence = event.get("sequence")
+        operation = event.get("operation")
+        if (event.get("source") != "vih" or not isinstance(article_id, str)
+                or not ARTICLE_ID_PATTERN.fullmatch(article_id)
+                or type(sequence) is not int or not 1 <= sequence <= 2**63 - 1
+                or operation not in ("upsert", "delete")):
+            raise ValueError("invalid VIH event identity")
+        article = event.get("article")
+        if operation == "upsert":
+            article = _validate_article(article)
+            if article["article_id"] != article_id:
+                raise ValueError("article ID differs from event")
+            total_bytes += len(article["text"].encode("utf-8"))
+            if total_bytes > MAX_INGEST_BYTES:
+                raise ValueError("event batch exceeds text limit")
+        elif article is not None:
+            raise ValueError("delete events cannot contain an article")
+        payload = json.dumps([operation, article], ensure_ascii=False, sort_keys=True, separators=(",", ":"))
+        digest = hashlib.sha256(payload.encode("utf-8")).hexdigest()
+        receipts = VihArticleEvent.objects.filter(article_id=article_id)
+        existing = receipts.filter(sequence=sequence).first()
+        if existing:
+            if existing.payload_digest != digest:
+                raise ValueError("event sequence already has a different payload")
+            results.append("applied")
+            continue
+        if receipts.filter(sequence__gt=sequence).exists():
+            results.append("stale")
+            continue
+        VihArticleEvent.objects.create(
+            article_id=article_id, sequence=sequence, operation=operation, payload_digest=digest
+        )
+        if operation == "upsert":
+            ingest_articles([article], versioned=True)
+        else:
+            current = VihArticle.objects.filter(pk=article_id).first()
+            if current is not None:
+                ensure_fts_index()
+                _archive_current_revision(current)
+                _delete_article_index(article_id)
+                current.delete()
+        results.append("applied")
+    return results
+
+
 def _result_from_row(row: dict) -> dict:
     return {
         "article_id": row["article_id"],
         "chunk_id": row["chunk_id"],
         "chunker_version": row["chunker_version"],
         "citation": f"[{row['chunk_id']}]",
+        "record_sha256": row["record_sha256"],
         "title": row["title"],
         "source": row["source"],
         "published_at": row["published_at"],
@@ -325,23 +405,33 @@ def search_articles(query: str, *, limit: int = 5) -> list[dict]:
     try:
         with connection.cursor() as cursor:
             cursor.execute(
-                f"""SELECT c.chunk_id, a.article_id, c.chunker_version, c.char_start, c.char_end,
-                    c.chunk_text, a.title, a.source, a.url, a.published_at,
-                    bm25({FTS_TABLE}) AS score
+                f"""WITH matching AS MATERIALIZED (
+                    SELECT c.id, c.article_id, c.ordinal, bm25({FTS_TABLE}) AS score
                     FROM {FTS_TABLE}
                     JOIN {chunk_table} AS c ON c.id = {FTS_TABLE}.rowid
-                    JOIN {article_table} AS a ON a.article_id = c.article_id
                     WHERE {FTS_TABLE} MATCH %s
-                    ORDER BY score ASC, a.article_id ASC, c.ordinal ASC
-                    LIMIT %s""",
-                [match_query, min(limit * 8, 160)],
+                    ), ranked AS (
+                        SELECT matching.*, ROW_NUMBER() OVER (
+                            PARTITION BY article_id ORDER BY score, ordinal
+                        ) AS article_rank FROM matching
+                    ), selected AS (
+                        SELECT id, score FROM ranked WHERE article_rank = 1
+                        ORDER BY score, article_id LIMIT %s
+                    )
+                    SELECT c.chunk_id, a.article_id, c.chunker_version, c.char_start, c.char_end,
+                           c.chunk_text, a.title, a.source, a.url, a.published_at, selected.score,
+                           a.record_sha256
+                    FROM selected
+                    JOIN {chunk_table} AS c ON c.id = selected.id
+                    JOIN {article_table} AS a ON a.article_id = c.article_id
+                    ORDER BY selected.score, a.article_id""",
+                [match_query, limit],
             )
             rows = cursor.fetchall()
     except DatabaseError as exc:
         raise VihRAGStoreError("The central VIH FTS5 search failed.") from exc
 
     results = []
-    seen_articles = set()
     for row in rows:
         record = {
             "chunk_id": row[0],
@@ -355,13 +445,9 @@ def search_articles(query: str, *, limit: int = 5) -> list[dict]:
             "url": row[8] or "",
             "published_at": row[9] or "",
             "score": float(row[10]),
+            "record_sha256": row[11],
         }
-        if record["article_id"] in seen_articles:
-            continue
-        seen_articles.add(record["article_id"])
         results.append({**_result_from_row(record), "score": record["score"]})
-        if len(results) >= limit:
-            break
     return results
 
 
@@ -384,36 +470,55 @@ def resolve_citations(references: list[dict]) -> list[dict]:
             or len(chunk_id) > 160
         ):
             raise ValueError("each citation must contain valid article_id and chunk_id values")
-        key = (article_id.strip(), chunk_id.strip())
+        digest, chunker = reference.get("record_sha256"), reference.get("chunker_version")
+        if digest is not None or chunker is not None:
+            if (not isinstance(digest, str) or not re.fullmatch(r"[a-f0-9]{64}", digest)
+                    or not isinstance(chunker, str) or not 1 <= len(chunker) <= 64):
+                raise ValueError("versioned citations require record_sha256 and chunker_version")
+        key = (article_id.strip(), chunk_id.strip(), digest, chunker)
         if key in seen:
             raise ValueError("citations must be unique")
         seen.add(key)
         normalized.append(key)
 
     rows = VihArticleChunk.objects.filter(
-        article_id__in={article_id for article_id, _ in normalized},
-        chunk_id__in={chunk_id for _, chunk_id in normalized},
+        article_id__in={article_id for article_id, _, _, _ in normalized},
+        chunk_id__in={chunk_id for _, chunk_id, _, _ in normalized},
     ).select_related("article")
     by_reference = {(chunk.article_id, chunk.chunk_id): chunk for chunk in rows}
     results = []
-    for article_id, chunk_id in normalized:
+    for article_id, chunk_id, digest, chunker in normalized:
         chunk = by_reference.get((article_id, chunk_id))
-        if chunk is None:
-            raise ValueError("a citation does not match the current central VIH index")
-        results.append(
-            _result_from_row(
-                {
-                    "article_id": chunk.article_id,
-                    "chunk_id": chunk.chunk_id,
-                    "chunker_version": chunk.chunker_version,
-                    "char_start": chunk.char_start,
-                    "char_end": chunk.char_end,
-                    "chunk_text": chunk.chunk_text,
-                    "title": chunk.article.title,
-                    "source": chunk.article.source,
-                    "url": chunk.article.url,
-                    "published_at": chunk.article.published_at,
-                }
-            )
-        )
+        if digest is not None:
+            if chunk is not None and (digest, chunker) == (
+                chunk.article.record_sha256, chunk.chunker_version
+            ):
+                results.append(_result_from_chunk(chunk, chunk.article))
+                continue
+            revision = VihArticleRevision.objects.filter(
+                article_id=article_id, record_sha256=digest, chunker_version=chunker
+            ).first()
+            if revision and chunk_id in revision.excerpts:
+                results.append(revision.excerpts[chunk_id])
+                continue
+            raise ValueError("the requested citation version is unavailable")
+        if chunk is None or VihArticleRevision.objects.filter(article_id=article_id).exists():
+            raise ValueError("citation version is unknown; provide record_sha256 and chunker_version")
+        results.append(_result_from_chunk(chunk, chunk.article))
     return results
+
+
+def _result_from_chunk(chunk: VihArticleChunk, article: VihArticle) -> dict:
+    return _result_from_row({
+        "article_id": article.pk,
+        "chunk_id": chunk.chunk_id,
+        "chunker_version": chunk.chunker_version,
+        "record_sha256": article.record_sha256,
+        "char_start": chunk.char_start,
+        "char_end": chunk.char_end,
+        "chunk_text": chunk.chunk_text,
+        "title": article.title,
+        "source": article.source,
+        "url": article.url,
+        "published_at": article.published_at,
+    })

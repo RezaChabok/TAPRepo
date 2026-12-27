@@ -86,12 +86,20 @@ def _fts_index_version() -> int | None:
 
 
 def ensure_fts_index() -> bool:
-    """Create or safely rebuild the versioned FTS5 index on demand."""
+    """Initialize an empty index. Populated indexes require maintenance."""
+    if _fts_index_version() == FTS_INDEX_VERSION:
+        return True
+    if DocumentRevision.objects.exists():
+        return False
+    return _rebuild_fts_schema(force=False)
+
+
+def _rebuild_fts_schema(*, force: bool) -> bool:
     if connection.vendor != "sqlite":
         return False
     try:
         with transaction.atomic():
-            if _fts_index_version() == FTS_INDEX_VERSION:
+            if not force and _fts_index_version() == FTS_INDEX_VERSION:
                 return True
             with connection.cursor() as cursor:
                 cursor.execute(f"DROP TABLE IF EXISTS {FTS_TABLE}")
@@ -162,6 +170,8 @@ def _create_document_in_transaction(
     if not connection.in_atomic_block:
         raise RuntimeError("_create_document_in_transaction requires an active transaction")
     title = _validate_document(title, content, source_type, source_label)
+    if index_ready is None:
+        index_ready = ensure_fts_index()
     document = Document.objects.create(
         workspace=workspace,
         title=title,
@@ -179,7 +189,7 @@ def _create_document_in_transaction(
         document,
         revision,
         index_ready=index_ready,
-        replace_existing=index_ready is None,
+        replace_existing=False,
     )
     return document
 
@@ -450,6 +460,8 @@ def search_documents(
         engagement=engagement, target=target, source_label_prefix=source_label_prefix
     )
     if not ensure_fts_index():
+        if connection.vendor == "sqlite" and _fts_table_exists() and _fts_index_version() != FTS_INDEX_VERSION:
+            raise SearchUnavailable("Knowledge index needs maintenance. Run rebuild_knowledge_fts.")
         return _bounded_fallback(
             workspace,
             terms,
@@ -500,7 +512,10 @@ def search_documents(
 
 
 @transaction.atomic
+@transaction.atomic
 def rebuild_lexical_index(workspace=None) -> dict:
+    if _fts_index_version() != FTS_INDEX_VERSION and _rebuild_fts_schema(force=True):
+        return {"available": True, "indexed": Document.objects.count()}
     if not ensure_fts_index():
         return {"available": False, "indexed": 0}
     with connection.cursor() as cursor:

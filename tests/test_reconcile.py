@@ -238,6 +238,10 @@ class ReconciliationTests(unittest.TestCase):
                     type_id INTEGER REFERENCES Parameter_type(id),
                     PRIMARY KEY(parameter_id, type_id)
                 );
+                CREATE TABLE Workspace_engagement (id INTEGER PRIMARY KEY);
+                CREATE TABLE Workspace_engagementevent (id INTEGER PRIMARY KEY);
+                CREATE TABLE Target_engagementtarget (id INTEGER PRIMARY KEY);
+                CREATE TABLE Target_evidenceartifact (id INTEGER PRIMARY KEY);
                 CREATE TABLE django_migrations (app TEXT NOT NULL, name TEXT NOT NULL);
                 INSERT INTO Workspace_workspace VALUES
                     (1, 'Legacy records — review required', 1), (10, 'alpha', 0), (11, 'beta', 0);
@@ -266,8 +270,9 @@ class ReconciliationTests(unittest.TestCase):
                 INSERT INTO Parameter_type VALUES (1, 'IDOR');
                 INSERT INTO Parameter_parameter_type VALUES (1, 1), (2, 1);
                 INSERT INTO django_migrations VALUES
-                    ('Workspace', '0001_initial'), ('Knowledge', '0001_initial'),
-                    ('Target', '0007_alter_site_address_alter_target_address_and_more'),
+                    ('Workspace', '0002_engagement_engagementevent_and_more'),
+                    ('Knowledge', '0002_document_engagement_document_finding_document_target_and_more'),
+                    ('Target', '0010_vulnerability_finding_confidence_range'),
                     ('Parameter', '0007_site_workspace_alter_site_address_and_more');
             """)
 

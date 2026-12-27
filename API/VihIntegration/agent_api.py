@@ -41,6 +41,8 @@ class AgentContextQuerySerializer(serializers.Serializer):
 
 
 class CitationReferenceSerializer(serializers.Serializer):
+    record_sha256 = serializers.RegexField(r"^[a-f0-9]{64}\Z", required=False)
+    chunker_version = serializers.CharField(max_length=64, required=False)
     article_id = serializers.CharField(max_length=255, allow_blank=False)
     chunk_id = serializers.CharField(max_length=255, allow_blank=False)
 

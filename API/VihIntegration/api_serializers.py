@@ -44,6 +44,7 @@ class VihPostPageSerializer(VihFeedPageSerializer):
 
 
 class VihRAGHitSerializer(serializers.Serializer):
+    record_sha256 = serializers.CharField(required=False)
     article_id = serializers.CharField()
     chunk_id = serializers.CharField()
     chunker_version = serializers.CharField()

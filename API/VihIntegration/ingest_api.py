@@ -96,6 +96,17 @@ class VihIngestAPI(APIView):
     serializer_class = VihArticleBatchSerializer
 
     def post(self, request):
+        if isinstance(request.data, dict) and "events" in request.data:
+            try:
+                from .ingest import ingest_events
+
+                if set(request.data) != {"events"}:
+                    raise ValueError("events must be the only top-level field")
+                return Response({"results": ingest_events(request.data["events"])})
+            except ValueError as exc:
+                raise serializers.ValidationError({"events": str(exc)}) from exc
+            except VihRAGStoreError:
+                return Response({"code": "vih_store_unavailable"}, status=status.HTTP_503_SERVICE_UNAVAILABLE)
         serializer = self.serializer_class(data=request.data)
         serializer.is_valid(raise_exception=True)
         try:
