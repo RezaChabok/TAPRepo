@@ -60,3 +60,36 @@ class RetrievalTests(TestCase):
         self.assertEqual(ingest_events([deleted]), ["applied"])
         self.assertEqual(search_articles("marker"), [])
         self.assertEqual(ingest_events([old]), ["stale"])
+
+    def test_change_cursor_and_verified_receipt(self):
+        import hashlib
+        import json
+
+        from django.contrib.auth import get_user_model
+        from rest_framework.test import APIRequestFactory, force_authenticate
+        from .api import VihArchiveReceiptAPI, VihChangesAPI, export_record
+        from .ingest import ingest_events
+        from .models import VihArticle
+
+        factory = APIRequestFactory()
+        user = get_user_model().objects.create_user(username="archiver")
+        event = dict(source="vih", article_id="first", sequence=1, operation="upsert",
+                     article=self.article("first", "fixture text"))
+        ingest_events([event])
+        record = export_record(VihArticle.objects.get(pk="first"))
+        record.pop("updated_at")
+        encoded = json.dumps(record, ensure_ascii=False, sort_keys=True, separators=(",", ":"))
+        data = {key: record[key] for key in ("article_id", "record_sha256", "chunker_version")}
+        data["payload_sha256"] = hashlib.sha256(encoded.encode()).hexdigest()
+        request = factory.post("/", data, format="json")
+        force_authenticate(request, user=user)
+        self.assertEqual(VihArchiveReceiptAPI.as_view()(request).data, {"verified": True})
+
+        request = factory.get("/", {"limit": 1})
+        force_authenticate(request, user=user)
+        first = VihChangesAPI.as_view()(request).data
+        self.assertEqual(first["results"][0]["operation"], "upsert")
+        ingest_events([{**event, "sequence": 2, "operation": "delete", "article": None}])
+        request = factory.get("/", {"after": first["next_cursor"]})
+        force_authenticate(request, user=user)
+        self.assertEqual(VihChangesAPI.as_view()(request).data["results"][0]["operation"], "delete")

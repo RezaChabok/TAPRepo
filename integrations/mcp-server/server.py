@@ -773,6 +773,27 @@ def vih_archived_version(article_id: str, record_sha256: str, chunker_version: s
 
 
 @mcp.tool()
+def vih_changes(after: int = 0, limit: int = 50) -> dict[str, Any]:
+    """Read versioned VIH event cursors and explicit deletion markers."""
+    return _scrub(_api().request("/api/v1/vih/rag/changes/", params={"after": after, "limit": limit}))
+
+
+@mcp.tool()
+def confirm_vih_archive(article_id: str, record_sha256: str, chunker_version: str) -> dict[str, Any]:
+    """Send a receipt only after validating a committed local archive record."""
+    import hashlib
+
+    from vih_semantic import load_archived_version
+
+    record = load_archived_version(article_id, record_sha256, chunker_version)
+    encoded = json.dumps(record, ensure_ascii=False, sort_keys=True, separators=(",", ":"))
+    return _scrub(_api().request("/api/v1/vih/rag/archive-receipt/", method="POST", payload={
+        "article_id": article_id, "record_sha256": record_sha256, "chunker_version": chunker_version,
+        "payload_sha256": hashlib.sha256(encoded.encode("utf-8")).hexdigest(),
+    }))
+
+
+@mcp.tool()
 def vih_semantic_index_status() -> dict[str, Any]:
     """Show the local VIH semantic-index state without downloading a model or contacting TAPRepo."""
     from vih_semantic import index_status

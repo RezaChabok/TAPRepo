@@ -8,6 +8,7 @@ import re
 from urllib.parse import urlsplit, urlunsplit
 
 from django.db import DatabaseError, connection, transaction
+from rag_core.contracts import Article
 from rag_core.chunking import WHITESPACE_CHUNKER_VERSION, chunk_text
 from rag_core.normalization import normalize_search_text
 from rag_core.retrieval import build_fts5_query
@@ -118,10 +119,9 @@ def _prepare_article(record: dict) -> dict:
         )
     except ValueError as exc:
         raise ValueError("article text could not be chunked within the configured limits") from exc
-    payload = json.dumps(article, ensure_ascii=False, sort_keys=True, separators=(",", ":"))
     return {
         "article": article,
-        "record_sha256": hashlib.sha256(payload.encode("utf-8")).hexdigest(),
+        "record_sha256": Article.from_record(article).version,
         "chunks": chunks,
     }
 

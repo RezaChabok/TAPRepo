@@ -87,3 +87,18 @@ class VihArticleEvent(models.Model):
         constraints = [
             models.UniqueConstraint(fields=("article_id", "sequence"), name="vih_event_identity_unique")
         ]
+
+
+class VihArchiveReceipt(models.Model):
+    username = models.CharField(max_length=150)
+    article_id = models.CharField(max_length=128)
+    record_sha256 = models.CharField(max_length=64)
+    chunker_version = models.CharField(max_length=64)
+    payload_sha256 = models.CharField(max_length=64)
+    created_at = models.DateTimeField(auto_now_add=True)
+
+    class Meta:
+        constraints = [models.UniqueConstraint(
+            fields=("username", "article_id", "record_sha256", "chunker_version"),
+            name="vih_archive_receipt_identity",
+        )]

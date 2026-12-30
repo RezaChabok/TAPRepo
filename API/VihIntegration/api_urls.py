@@ -10,6 +10,8 @@ urlpatterns = [
     path("tweets/", api.VihTweetsAPI.as_view(), name="vih-tweets"),
     path("posts/", api.VihPostsAPI.as_view(), name="vih-posts"),
     path("rag/search/", api.VihRAGSearchAPI.as_view(), name="vih-rag-search"),
+    path("rag/changes/", api.VihChangesAPI.as_view(), name="vih-changes"),
+    path("rag/archive-receipt/", api.VihArchiveReceiptAPI.as_view(), name="vih-archive-receipt"),
     path("rag/export/", api.VihRAGExportAPI.as_view(), name="vih-rag-export"),
     path("agent-context/", agent_api.VihAgentContextAPI.as_view(), name="vih-agent-context"),
     path(

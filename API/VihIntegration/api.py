@@ -1,8 +1,11 @@
+import hashlib
+import json
+
 from django.db import DatabaseError
 from django.db.models import Prefetch
 from django.utils.dateparse import parse_datetime
 from django.utils.timezone import is_aware, now
-from rest_framework import status
+from rest_framework import serializers, status
 from rest_framework.permissions import IsAuthenticated
 from rest_framework.response import Response
 from rest_framework.views import APIView
@@ -14,7 +17,7 @@ from .api_serializers import (
     VihSummarySerializer,
     VihTweetPageSerializer,
 )
-from .models import VihArticle, VihArticleChunk
+from .models import VihArchiveReceipt, VihArticle, VihArticleChunk, VihArticleEvent
 from .repository import (
     VihInvalidQuery,
     VihStoreError,
@@ -95,6 +98,30 @@ class VihRAGSearchAPI(APIView):
         return Response(self.serializer_class({"query": query, "count": len(results), "results": results}).data)
 
 
+def export_record(article):
+    return {
+        "article_id": article.article_id,
+        "record_sha256": article.record_sha256,
+        "chunker_version": article.chunker_version,
+        "title": article.title,
+        "source": article.source,
+        "url": article.url,
+        "published_at": article.published_at,
+        "updated_at": article.updated_at,
+        "chunks": [
+            {
+                "chunk_id": chunk.chunk_id,
+                "chunker_version": chunk.chunker_version,
+                "ordinal": chunk.ordinal,
+                "char_start": chunk.char_start,
+                "char_end": chunk.char_end,
+                "text": chunk.chunk_text,
+            }
+            for chunk in article.chunks.all()
+        ],
+    }
+
+
 class VihRAGExportAPI(APIView):
     """Export bounded, citation-ready VIH chunks for a local semantic index."""
 
@@ -132,30 +159,7 @@ class VihRAGExportAPI(APIView):
             )
             has_more = len(page) > limit
             page = page[:limit]
-            results = [
-                {
-                    "article_id": article.article_id,
-                    "record_sha256": article.record_sha256,
-                    "chunker_version": article.chunker_version,
-                    "title": article.title,
-                    "source": article.source,
-                    "url": article.url,
-                    "published_at": article.published_at,
-                    "updated_at": article.updated_at,
-                    "chunks": [
-                        {
-                            "chunk_id": chunk.chunk_id,
-                            "chunker_version": chunk.chunker_version,
-                            "ordinal": chunk.ordinal,
-                            "char_start": chunk.char_start,
-                            "char_end": chunk.char_end,
-                            "text": chunk.chunk_text,
-                        }
-                        for chunk in article.chunks.all()
-                    ],
-                }
-                for article in page
-            ]
+            results = [export_record(article) for article in page]
         except VihInvalidQuery as exc:
             return Response(
                 {"code": "invalid_query", "detail": str(exc)},
@@ -176,3 +180,58 @@ class VihRAGExportAPI(APIView):
                 }
             ).data
         )
+
+
+class VihChangesAPI(APIView):
+    permission_classes = [IsAuthenticated]
+
+    def get(self, request):
+        try:
+            after = _integer_parameter(request, "after", 0, 0, 2**63 - 1)
+            limit = _integer_parameter(request, "limit", 50, 1, 100)
+            rows = list(VihArticleEvent.objects.filter(pk__gt=after).order_by("pk").values(
+                "id", "article_id", "sequence", "operation",
+            )[:limit + 1])
+            result = rows[:limit]
+            return Response({"results": result, "next_cursor": result[-1]["id"] if result else after,
+                             "has_more": len(rows) > limit})
+        except VihInvalidQuery as exc:
+            raise serializers.ValidationError({"cursor": str(exc)}) from exc
+        except DatabaseError:
+            return _unavailable_response()
+
+
+class VihReceiptSerializer(serializers.Serializer):
+    article_id = serializers.CharField(max_length=128)
+    record_sha256 = serializers.RegexField(r"^[a-f0-9]{64}\Z")
+    chunker_version = serializers.CharField(max_length=64)
+    payload_sha256 = serializers.RegexField(r"^[a-f0-9]{64}\Z")
+
+
+class VihArchiveReceiptAPI(APIView):
+    permission_classes = [IsAuthenticated]
+
+    def post(self, request):
+        serializer = VihReceiptSerializer(data=request.data)
+        serializer.is_valid(raise_exception=True)
+        data = dict(serializer.validated_data)
+        try:
+            article = VihArticle.objects.prefetch_related("chunks").filter(
+                pk=data["article_id"], record_sha256=data["record_sha256"],
+                chunker_version=data["chunker_version"],
+            ).first()
+            if not article:
+                return Response({"code": "revision_changed"}, status=status.HTTP_409_CONFLICT)
+            record = export_record(article)
+            record.pop("updated_at")
+            encoded = json.dumps(record, ensure_ascii=False, sort_keys=True, separators=(",", ":"))
+            if hashlib.sha256(encoded.encode("utf-8")).hexdigest() != data["payload_sha256"]:
+                raise serializers.ValidationError({"payload_sha256": "archive does not match the server export"})
+            VihArchiveReceipt.objects.get_or_create(
+                username=request.user.get_username(), article_id=data["article_id"],
+                record_sha256=data["record_sha256"], chunker_version=data["chunker_version"],
+                defaults={"payload_sha256": data["payload_sha256"]},
+            )
+            return Response({"verified": True})
+        except DatabaseError:
+            return _unavailable_response()
