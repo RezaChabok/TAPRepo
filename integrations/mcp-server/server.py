@@ -820,14 +820,21 @@ def search_vih_semantic(
     query: str, limit: int = 5, hybrid: bool = True
 ) -> dict[str, Any]:
     """Search the local semantic index and optionally fuse exact VIH FTS5 matches for cited hybrid results."""
-    from vih_semantic import semantic_search
+    from vih_semantic import VihSemanticError, semantic_search
 
     query = query.strip() if isinstance(query, str) else ""
     if not 2 <= len(query) <= 512:
         raise ValueError("query must contain 2–512 characters.")
     if isinstance(limit, bool) or not isinstance(limit, int) or not 1 <= limit <= 20:
         raise ValueError("limit must be between 1 and 20.")
-    semantic = semantic_search(query, limit=min(100, max(limit * 4, 20)))
+    semantic_error = None
+    try:
+        semantic = semantic_search(query, limit=min(100, max(limit * 4, 20)))
+    except VihSemanticError as exc:
+        if not hybrid:
+            raise
+        semantic = {"results": []}
+        semantic_error = _safe_error(exc)
     lexical_results: list[dict[str, Any]] = []
     lexical_error = ""
     if hybrid:
@@ -841,6 +848,11 @@ def search_vih_semantic(
             lexical_results = response["results"]
         except (RuntimeError, SystemExit) as exc:
             lexical_error = _safe_error(exc)
+    if semantic_error and lexical_error:
+        raise RuntimeError("Both local semantic search and TAPRepo lexical search are unavailable.")
+    mode = "semantic_local"
+    if hybrid and not lexical_error:
+        mode = "lexical_fts5" if semantic_error else "hybrid_semantic_fts5"
     results = _fuse_vih_ranks(
         semantic["results"],
         lexical_results,
@@ -850,8 +862,10 @@ def search_vih_semantic(
         {
             "query": query,
             "count": len(results),
-            "retrieval_mode": "hybrid_semantic_fts5" if hybrid and not lexical_error else "semantic_local",
-            "semantic_available": True,
+            "retrieval_mode": mode,
+            "semantic_available": semantic_error is None,
+            "semantic_error": semantic_error,
+            "index_last_sync": semantic.get("index_last_sync"),
             "lexical_available": bool(lexical_results) or (hybrid and not lexical_error),
             "lexical_error": lexical_error or None,
             "model": semantic.get("model"),
