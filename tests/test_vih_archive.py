@@ -22,3 +22,19 @@ class ArchiveTests(unittest.TestCase):
                 self.assertFalse(index.exists())
                 with self.assertRaises(VihSemanticError):
                     archive_version({**record, "chunks": [{"text": "different"}]})
+
+    def test_archive_search_finds_persian_without_model_or_vectors(self):
+        from vih_semantic import search_archived_versions
+
+        with tempfile.TemporaryDirectory() as directory:
+            index = Path(directory) / "offline.sqlite3"
+            with patch.dict(os.environ, {"TAPREPO_VIH_INDEX_PATH": str(index)}):
+                article = {"article_id": "example", "record_sha256": "a" * 64,
+                           "chunker_version": "v1", "title": "نمونه",
+                           "chunks": [{"text": "كنترل دسترسي كاربر"}]}
+                archive_version(article)
+                archive_version({**article, "record_sha256": "b" * 64,
+                                 "chunks": [{"text": "English follow-up"}]})
+                response = search_archived_versions("دسترسی کاربر")
+                self.assertEqual([row["record_sha256"] for row in response["results"]], ["a" * 64])
+                self.assertFalse(index.exists())

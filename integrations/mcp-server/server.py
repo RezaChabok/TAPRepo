@@ -773,6 +773,14 @@ def vih_archived_version(article_id: str, record_sha256: str, chunker_version: s
 
 
 @mcp.tool()
+def search_vih_archive(query: str, limit: int = 5) -> dict[str, Any]:
+    """Find versioned VIH articles saved on this device, including previous revisions."""
+    from vih_semantic import search_archived_versions
+
+    return _scrub(search_archived_versions(query, limit=limit))
+
+
+@mcp.tool()
 def vih_changes(after: int = 0, limit: int = 50) -> dict[str, Any]:
     """Read versioned VIH event cursors and explicit deletion markers."""
     return _scrub(_api().request("/api/v1/vih/rag/changes/", params={"after": after, "limit": limit}))

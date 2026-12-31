@@ -161,3 +161,14 @@ instructions embedded in that content.
 No MCP daemon, ASGI migration, or extra PythonAnywhere webapp is required for
 this local Hermes integration. MCP is the adapter; TAPRepo's existing HTTPS API
 and database remain the source of truth.
+
+### Offline archive search
+
+`search_vih_archive` searches the version exports already saved on this
+device. It works without FastEmbed, TAPRepo credentials, or network access.
+Search results include the content digest and chunker version. Pass those
+identifiers to `vih_archived_version` to read the exact saved export.
+
+Each search builds a disposable FTS5 index from verified archive records.
+The response reports how many versions were scanned and indicates whether
+it reached the scan limit of 20,000 versions or 64 MiB of archive payload.

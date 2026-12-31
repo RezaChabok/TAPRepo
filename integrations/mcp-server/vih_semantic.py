@@ -118,6 +118,59 @@ def load_archived_version(article_id: str, record_sha256: str, chunker_version: 
     return json.loads(payload)
 
 
+def search_archived_versions(query: str, *, limit: int = 5) -> dict[str, Any]:
+    """Search verified version snapshots entirely offline with a bounded FTS5 index."""
+    from rag_core.normalization import normalize_search_text
+    from rag_core.retrieval import build_fts5_query
+
+    if type(limit) is not int or not 1 <= limit <= 20:
+        raise ValueError("limit must be between 1 and 20")
+    match = build_fts5_query(query, max_characters=512, max_terms=40)
+    path = _index_path(archive=True)
+    rows_by_id = {}
+    payload_bytes = 0
+    truncated = False
+    try:
+        with (
+            closing(sqlite3.connect(path.as_uri() + "?mode=ro", uri=True)) as archive,
+            closing(sqlite3.connect(":memory:")) as index,
+        ):
+            index.execute("CREATE VIRTUAL TABLE version_search USING fts5(title, body)")
+            for rowid, payload, digest in archive.execute(
+                "SELECT rowid, payload, payload_sha256 FROM versions ORDER BY rowid DESC"
+            ):
+                encoded = payload.encode("utf-8")
+                if len(rows_by_id) >= 20_000 or payload_bytes + len(encoded) > 64 * 1024 * 1024:
+                    truncated = True
+                    break
+                if hashlib.sha256(encoded).hexdigest() != digest:
+                    raise VihSemanticError("Archived payload failed verification.")
+                record = json.loads(payload)
+                title = record.get("title", "")
+                body = "\n".join(chunk["text"] for chunk in record["chunks"])
+                index.execute(
+                    "INSERT INTO version_search(rowid, title, body) VALUES (?, ?, ?)",
+                    (rowid, normalize_search_text(title), normalize_search_text(body)),
+                )
+                rows_by_id[rowid] = {
+                    key: record[key] for key in ("article_id", "record_sha256", "chunker_version")
+                }
+                rows_by_id[rowid]["title"] = title
+                payload_bytes += len(encoded)
+            results = [
+                {**rows_by_id[rowid], "score": score}
+                for rowid, score in index.execute(
+                    """SELECT rowid, bm25(version_search) AS score FROM version_search
+                       WHERE version_search MATCH ? ORDER BY score, rowid DESC LIMIT ?""",
+                    (match, limit),
+                )
+            ]
+    except (sqlite3.Error, ValueError, TypeError, KeyError) as exc:
+        raise VihSemanticError("The local VIH archive cannot be searched.") from exc
+    return {"retrieval_mode": "archive_local_fts5", "scanned_versions": len(rows_by_id),
+            "truncated": truncated, "results": results}
+
+
 def _cache_path() -> Path:
     path = Path.home() / ".cache" / "taprepo" / "fastembed"
     try:

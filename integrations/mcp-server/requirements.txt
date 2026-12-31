@@ -1,2 +1,4 @@
 # Install into a local Python 3.11+ virtualenv, never into PythonAnywhere's webapp venv.
 mcp>=2,<3
+
+shared-rag-core @ git+https://github.com/RezaChabok/shared-rag-core.git@v0.1.2
