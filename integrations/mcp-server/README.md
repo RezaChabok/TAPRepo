@@ -108,12 +108,14 @@ is optional and runs only on the Hermes machine. First call
 `sync_vih_semantic_index`; it reads bounded, cursor-paginated pages from the authenticated
 `GET /api/v1/vih/rag/export/` endpoint and incrementally embeds changed
 articles. Then call `search_vih_semantic` (hybrid by default) to fuse local
-semantic rankings with TAPRepo FTS5 rankings. Local candidates need cosine
-similarity of at least 0.42 for the configured model. FTS5 matches remain eligible
-independently. An empty response with `no_evidence: true` means the requested
-searches ran successfully and returned no matching evidence. The tool returns
-citations and reports the actual retrieval mode. Check `vih_semantic_index_status`
-and resync after
+semantic rankings with TAPRepo FTS5 rankings. The configured model accepts a
+local match at cosine similarity 0.65 or higher, or at 0.47 or higher when
+the title and excerpt share enough search terms. The leading chunk can also
+qualify at 0.42 or higher if it leads the next chunk by at least 0.10. FTS5
+matches remain eligible independently. An empty response with
+`no_evidence: true` means the requested searches ran successfully and returned
+no matching evidence. The tool returns citations and reports the actual
+retrieval mode. Check `vih_semantic_index_status` and resync after
 new VIH feed data; a full scan can be requested with
 `force_full_scan=true` (a successful full scan also removes local articles no
 longer present on TAPRepo). The API provides the incremental watermark using

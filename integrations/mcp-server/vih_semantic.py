@@ -18,9 +18,15 @@ import stat
 import threading
 from typing import Any
 
+from rag_core.normalization import normalize_search_text
+
 
 MODEL_NAME = "sentence-transformers/paraphrase-multilingual-MiniLM-L12-v2"
 MIN_SEMANTIC_COSINE = 0.42
+CORROBORATED_SEMANTIC_COSINE = 0.47
+STRONG_SEMANTIC_COSINE = 0.65
+MIN_WEAK_SEMANTIC_LEAD = 0.10
+_EVIDENCE_TERM = re.compile(r"[^\W_]{3,}")
 EXPORT_ENDPOINT = "/api/v1/vih/rag/export/"
 EXPORT_PAGE_SIZE = 2
 EMBED_BATCH_SIZE = 256
@@ -122,7 +128,6 @@ def load_archived_version(article_id: str, record_sha256: str, chunker_version: 
 
 def search_archived_versions(query: str, *, limit: int = 5) -> dict[str, Any]:
     """Search verified version snapshots entirely offline with a bounded FTS5 index."""
-    from rag_core.normalization import normalize_search_text
     from rag_core.retrieval import build_fts5_query
 
     if type(limit) is not int or not 1 <= limit <= 20:
@@ -764,6 +769,22 @@ def index_status() -> dict[str, Any]:
             connection.close()
 
 
+def _has_semantic_evidence(
+    score: float, *, clear_leader: bool, query_terms: set[str], passage: str
+) -> bool:
+    if score < MIN_SEMANTIC_COSINE:
+        return False
+    if score >= STRONG_SEMANTIC_COSINE or clear_leader:
+        return True
+    if score < CORROBORATED_SEMANTIC_COSINE:
+        return False
+    # Require most terms for compact keyword queries, which often specify several facets.
+    min_shared_terms = 3 if len(query_terms) == 4 else 2
+    normalized = normalize_search_text(passage).casefold()
+    shared = query_terms.intersection(_EVIDENCE_TERM.findall(normalized))
+    return len(shared) >= min_shared_terms
+
+
 def semantic_search(query: str, *, limit: int = 20) -> dict[str, Any]:
     query = query.strip() if isinstance(query, str) else ""
     if not 2 <= len(query) <= MAX_QUERY_CHARACTERS:
@@ -814,7 +835,7 @@ def semantic_search(query: str, *, limit: int = 20) -> dict[str, Any]:
                 for row_index, raw_score in enumerate(scores):
                     row = rows[int(row_index)]
                     score = float(raw_score)
-                    if not math.isfinite(score) or score < MIN_SEMANTIC_COSINE:
+                    if not math.isfinite(score):
                         continue
                     chunk_id = str(row["chunk_id"])
                     vector_id = str(row["vector_id"])
@@ -829,6 +850,11 @@ def semantic_search(query: str, *, limit: int = 20) -> dict[str, Any]:
                 keep_candidate(current_chunk_id, current_best)
 
             ranked = sorted(heap, key=lambda item: (-item[0], item[1]))
+            # Compare the leader against the runner-up even if the latter is below the floor.
+            leader_has_clear_margin = len(ranked) == 1 or (
+                len(ranked) > 1 and ranked[0][0] - ranked[1][0] >= MIN_WEAK_SEMANTIC_LEAD
+            )
+            ranked = [item for item in ranked if item[0] >= MIN_SEMANTIC_COSINE]
             if not ranked:
                 return {
                     "query": query,
@@ -855,11 +881,19 @@ def semantic_search(query: str, *, limit: int = 20) -> dict[str, Any]:
                     vector_ids,
                 ).fetchall()
             }
+            query_terms = set(_EVIDENCE_TERM.findall(normalize_search_text(query).casefold()))
             results = []
-            for rank, (score, chunk_id, vector_id) in enumerate(ranked, start=1):
+            for position, (score, chunk_id, vector_id) in enumerate(ranked):
                 row = rows_by_vector.get(vector_id)
                 if row is None:
                     raise VihSemanticError("A local VIH citation disappeared during search.")
+                if not _has_semantic_evidence(
+                    score,
+                    clear_leader=position == 0 and leader_has_clear_margin,
+                    query_terms=query_terms,
+                    passage=f"{row['title']} {row['chunk_text']}",
+                ):
+                    continue
                 results.append(
                     {
                         "article_id": row["article_id"],
@@ -875,7 +909,7 @@ def semantic_search(query: str, *, limit: int = 20) -> dict[str, Any]:
                         "char_start": row["char_start"],
                         "char_end": row["char_end"],
                         "semantic_score": score,
-                        "semantic_rank": rank,
+                        "semantic_rank": len(results) + 1,
                         "retrieval_source": "semantic_local",
                     }
                 )
