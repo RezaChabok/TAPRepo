@@ -1,3 +1,4 @@
 # Optional laptop-only semantic provider; never install in PythonAnywhere's webapp venv.
 -r requirements.txt
-fastembed>=0.9.1,<1.0
+# Keep the embedding runtime aligned with the VIH retrieval benchmark.
+fastembed==0.9.1

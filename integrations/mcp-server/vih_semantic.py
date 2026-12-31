@@ -9,6 +9,7 @@ import hashlib
 import heapq
 import importlib.metadata
 import json
+import math
 import os
 from pathlib import Path
 import re
@@ -19,6 +20,7 @@ from typing import Any
 
 
 MODEL_NAME = "sentence-transformers/paraphrase-multilingual-MiniLM-L12-v2"
+MIN_SEMANTIC_COSINE = 0.42
 EXPORT_ENDPOINT = "/api/v1/vih/rag/export/"
 EXPORT_PAGE_SIZE = 2
 EMBED_BATCH_SIZE = 256
@@ -812,6 +814,8 @@ def semantic_search(query: str, *, limit: int = 20) -> dict[str, Any]:
                 for row_index, raw_score in enumerate(scores):
                     row = rows[int(row_index)]
                     score = float(raw_score)
+                    if not math.isfinite(score) or score < MIN_SEMANTIC_COSINE:
+                        continue
                     chunk_id = str(row["chunk_id"])
                     vector_id = str(row["vector_id"])
                     if chunk_id != current_chunk_id:

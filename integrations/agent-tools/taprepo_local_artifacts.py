@@ -983,6 +983,12 @@ def _knowledge_document_url(endpoint: str, document: dict) -> str:
     return f"{url}?{urlencode(params)}" if params else url
 
 
+def _redact_text(content: str) -> str:
+    content = PRIVATE_KEY_BLOCK.sub("[PRIVATE KEY REDACTED]", content)
+    content = BEARER_ASSIGNMENT.sub(r"\1[REDACTED]", content)
+    return SECRET_ASSIGNMENT.sub(r"\1[REDACTED]", content)
+
+
 def _sync_knowledge(args) -> int:
     root = Path(args.root).expanduser().resolve(strict=True)
     if not root.is_dir():
@@ -992,10 +998,7 @@ def _sync_knowledge(args) -> int:
     for path, relative, project in _selected_knowledge_files(root, selected):
         if path.stat().st_size == 0:
             continue
-        content = path.read_text(encoding="utf-8", errors="replace")
-        content = PRIVATE_KEY_BLOCK.sub("[PRIVATE KEY REDACTED]", content)
-        content = BEARER_ASSIGNMENT.sub(r"\1[REDACTED]", content)
-        content = SECRET_ASSIGNMENT.sub(r"\1[REDACTED]", content)
+        content = _redact_text(path.read_text(encoding="utf-8", errors="replace"))
         content_bytes = content.encode("utf-8")
         if len(content_bytes) > 256 * 1024:
             print(f"Skipped over-limit RAG document: {relative} ({len(content_bytes)} bytes)")

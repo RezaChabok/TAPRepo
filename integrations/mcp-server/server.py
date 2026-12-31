@@ -828,7 +828,7 @@ def search_vih_semantic(
     query: str, limit: int = 5, hybrid: bool = True
 ) -> dict[str, Any]:
     """Search the local semantic index and optionally fuse exact VIH FTS5 matches for cited hybrid results."""
-    from vih_semantic import VihSemanticError, semantic_search
+    from vih_semantic import MIN_SEMANTIC_COSINE, VihSemanticError, semantic_search
 
     query = query.strip() if isinstance(query, str) else ""
     if not 2 <= len(query) <= 512:
@@ -877,6 +877,8 @@ def search_vih_semantic(
             "lexical_available": bool(lexical_results) or (hybrid and not lexical_error),
             "lexical_error": lexical_error or None,
             "model": semantic.get("model"),
+            "min_semantic_cosine": MIN_SEMANTIC_COSINE if semantic_error is None else None,
+            "no_evidence": not results and semantic_error is None and not lexical_error,
             "index_articles": semantic.get("index_articles"),
             "index_chunks": semantic.get("index_chunks"),
             "results": results,
